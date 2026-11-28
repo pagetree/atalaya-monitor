@@ -320,6 +320,11 @@ export function init() {
     }
   });
 
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    loadBoard().then(render);
+  });
+
   window.addEventListener('hashchange', function () {
     syncView();
     if (location.hash === '#add' && els.form && els.form.url) els.form.url.focus();

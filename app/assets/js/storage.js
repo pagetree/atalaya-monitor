@@ -39,6 +39,12 @@ export function savePrefs() {
   } catch (e) {}
 }
 
+function goToSignIn(response) {
+  if (response.status !== 401) return false;
+  window.location.replace(new URL('../auth/', window.location.href).href);
+  return true;
+}
+
 function applyBoard(data) {
   var monitors = [];
   var log = [];
@@ -64,6 +70,7 @@ export function loadBoard() {
     credentials: 'same-origin',
     headers: { Accept: 'application/json' }
   }).then(function (response) {
+    if (goToSignIn(response)) return new Promise(function () {});
     return response.json().then(function (data) {
       return { ok: response.ok, data: data };
     }, function () {
@@ -90,6 +97,7 @@ export function postMonitor(action, body) {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(Object.assign({ action: action }, body || {}))
   }).then(function (response) {
+    if (goToSignIn(response)) return new Promise(function () {});
     return response.json().then(function (data) {
       if (!data || typeof data !== 'object') return { ok: false, error: 'Could not save that change.' };
       if (!response.ok) data.ok = false;
