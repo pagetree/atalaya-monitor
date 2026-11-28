@@ -1,13 +1,13 @@
 import { INTERVALS, els, state } from './state.js';
-import { $, clock, esc, parseUrl, stamp } from './util.js';
-import { GLOBE, ico } from './icons.js';
-import { sampleTone, toneWord, uptimeText } from './samples.js';
+import { $, clock, esc, hostFrom, parseUrl, stamp } from './util.js';
+import { ico } from './icons.js';
+import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 
 function kindLabel(kind) {
   if (kind === 'api') return 'API';
   if (kind === 'keyword') return 'Keyword';
   if (kind === 'port') return 'Port';
-  return 'Website';
+  return 'HTTP';
 }
 
 var PLACES = { frankfurt: 'Frankfurt', capetown: 'Cape Town', singapore: 'Singapore', sydney: 'Sydney' };
@@ -30,12 +30,58 @@ function statusText(m) {
 }
 
 function pipClass(m) {
-  if (!m.last) return 'pip-muted';
+  if (m.paused || !m.last) return 'is-wait';
   var tone = sampleTone(m.last);
-  if (tone === 'up') return 'pip-up';
-  if (tone === 'down') return 'pip-down';
-  if (tone === 'slow') return 'pip-slow';
-  return 'pip-muted';
+  if (tone === 'up') return 'is-up';
+  if (tone === 'down') return 'is-down';
+  if (tone === 'slow') return 'is-slow';
+  return 'is-wait';
+}
+
+function durationPhrase(ms) {
+  var min = Math.floor(ms / 60000);
+  if (min < 1) return 'under 1 min';
+  var days = Math.floor(min / 1440);
+  var hours = Math.floor((min % 1440) / 60);
+  var mins = min % 60;
+  var parts = [];
+  if (days) parts.push(days + (days === 1 ? ' day' : ' days'));
+  if (hours) parts.push(hours + ' hr');
+  if (mins && parts.length < 2) parts.push(mins + ' min');
+  if (!parts.length) parts.push('under 1 min');
+  return parts.join(', ');
+}
+
+function streakText(m) {
+  if (m.paused) return 'Paused';
+  if (!m.last) return 'Waiting';
+  var tone = sampleTone(m.last);
+  var word = tone === 'up' ? 'Up' : tone === 'down' ? 'Down' : tone === 'slow' ? 'Slow' : 'Waiting';
+  if (word === 'Waiting') return word;
+  var start = m.last.at;
+  var samples = m.samples || [];
+  var i;
+  for (i = samples.length - 1; i >= 0; i -= 1) {
+    if (sampleTone(samples[i]) !== tone) break;
+    start = samples[i].at;
+  }
+  var span = Date.now() - start;
+  if (span < 0) span = 0;
+  return word + ' ' + durationPhrase(span);
+}
+
+function barsHtml(m) {
+  var samples = (m.samples || []).slice(-32);
+  var html = '';
+  var pad = 32 - samples.length;
+  var i;
+  for (i = 0; i < pad; i += 1) html += '<span class="is-empty"></span>';
+  for (i = 0; i < samples.length; i += 1) {
+    var tone = sampleTone(samples[i]);
+    var cls = tone === 'up' || tone === 'slow' || tone === 'down' ? tone : 'empty';
+    html += '<span class="is-' + cls + '"></span>';
+  }
+  return '<span class="monitor-bars" aria-hidden="true">' + html + '</span>';
 }
 
 function rank(m) {
@@ -91,44 +137,57 @@ export function renderRows() {
   var html = '';
 
   if (!state.monitors.length) {
-    html = '<tr class="is-empty"><td colspan="7"><span class="empty">' + ico('empty') + 'No monitors yet.</span></td></tr>';
+    html = '<p class="monitor-empty"><span class="empty">' + ico('empty') + 'No monitors yet.</span></p>';
+  } else if (!rows.length) {
+    html = '<p class="monitor-empty"><span class="empty">No monitors match that search.</span></p>';
   } else {
     var i;
     for (i = 0; i < rows.length; i += 1) {
       var m = rows[i].m;
-      var pill = pillFor(m);
       var removeLabel = state.pendingRemove === m.id ? 'Confirm remove' : 'Remove';
       var pauseLabel = m.paused ? 'Resume' : 'Pause';
-      var when = m.last ? esc(clock(m.last.at)) : '';
       var editing = state.editId === m.id;
-      html += '<tr>';
-      if (editing) {
-        html += '<td class="name" data-label="Name"><span class="name-wrap">' + GLOBE + '<input id="edit-name-' + esc(m.id) + '" value="' + esc(m.name) + '" maxlength="80" aria-label="Name"></span></td>';
-      } else {
-        html += '<td class="name" data-label="Name"><span class="name-wrap">' + GLOBE + esc(m.name) + '</span></td>';
-      }
-      html += '<td data-label="Type">' + kindLabel(m.kind) + '</td>';
-      html += '<td class="target" data-label="Target">' + esc(m.url) + '</td>';
-      html += '<td data-label="Status"><span class="pill pill-' + pill.tone + '"><span class="dot" aria-hidden="true"></span>' + pill.word + '</span></td>';
+      var open = state.moreId === m.id;
+      var custom = m.name && m.name !== hostFrom(m.url);
+      var title = custom ? m.name : m.url;
       var uptime = uptimeText(m);
-      html += '<td data-label="Last Check">' + (when ? '<span class="with-ico">' + ico('clock') + when + '</span>' : '') + '</td>';
-      html += '<td data-label="Uptime (30d)">' + (uptime === 'no data' ? esc(uptime) : '<span class="with-ico">' + ico('bars') + esc(uptime) + '</span>') + '</td>';
-      html += '<td data-label="Actions"><div class="actions">';
+      var cardTone = '';
+      if (!m.paused && m.last) {
+        var live = sampleTone(m.last);
+        if (live === 'down' || live === 'slow') cardTone = ' is-' + live;
+      }
+      html += '<article class="monitor-card' + cardTone + (editing ? ' is-editing' : '') + '">';
+      html += '<span class="monitor-pip ' + pipClass(m) + '" aria-hidden="true"></span>';
+      html += '<div class="monitor-id">';
+      html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>';
+      html += '<p class="monitor-meta">';
+      if (custom) html += '<span class="monitor-host">' + esc(m.url) + '</span>';
+      html += '<span class="monitor-kind">' + kindLabel(m.kind) + '</span>';
+      html += '<span class="monitor-streak">' + esc(streakText(m)) + '</span>';
+      html += '</p></div>';
+      html += '<div class="monitor-side">';
       if (editing) {
+        html += '<label class="monitor-name">Name<input id="edit-name-' + esc(m.id) + '" value="' + esc(m.name) + '" maxlength="80"></label>';
         html += '<select id="edit-every-' + esc(m.id) + '" aria-label="Interval for ' + esc(m.name) + '">' + optionsHtml(m.interval) + '</select>';
         html += '<button type="button" class="act" data-action="edit-save" data-id="' + esc(m.id) + '">' + ico('save') + 'Save</button>';
         html += '<button type="button" class="act" data-action="edit-cancel" data-id="' + esc(m.id) + '">' + ico('x') + 'Cancel</button>';
       } else {
-        html += '<a class="act" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + ico('view') + 'View</a>';
-        html += '<button type="button" class="act" data-action="edit" data-id="' + esc(m.id) + '">' + ico('edit') + 'Edit</button>';
-        if (state.moreId === m.id) {
-          html += '<button type="button" class="act" data-action="pause" data-id="' + esc(m.id) + '" id="pause-' + esc(m.id) + '">' + ico(m.paused ? 'play' : 'pause') + pauseLabel + '</button>';
-          html += '<button type="button" class="act" data-action="remove" data-id="' + esc(m.id) + '" id="remove-' + esc(m.id) + '">' + ico('trash') + removeLabel + '</button>';
-        } else {
-          html += '<button type="button" class="act more" data-action="more" data-id="' + esc(m.id) + '" id="more-' + esc(m.id) + '" aria-label="More actions">' + ico('more') + '</button>';
+        html += '<span class="monitor-every">' + ico('clock') + esc(intervalLabel(m.interval)) + '</span>';
+        html += barsHtml(m);
+        html += '<span class="monitor-pct">' + esc(uptime) + '</span>';
+        html += '<span class="monitor-menu-wrap">';
+        html += '<button type="button" class="monitor-more" data-action="more" data-id="' + esc(m.id) + '" id="more-' + esc(m.id) + '" aria-label="More actions" aria-haspopup="menu" aria-expanded="' + (open ? 'true' : 'false') + '">' + ico('more') + '</button>';
+        if (open) {
+          html += '<span class="monitor-menu" role="menu">';
+          html += '<a class="act" role="menuitem" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + ico('view') + 'View</a>';
+          html += '<button type="button" class="act" role="menuitem" data-action="edit" data-id="' + esc(m.id) + '">' + ico('edit') + 'Edit</button>';
+          html += '<button type="button" class="act" role="menuitem" data-action="pause" data-id="' + esc(m.id) + '" id="pause-' + esc(m.id) + '">' + ico(m.paused ? 'play' : 'pause') + pauseLabel + '</button>';
+          html += '<button type="button" class="act" role="menuitem" data-action="remove" data-id="' + esc(m.id) + '" id="remove-' + esc(m.id) + '">' + ico('trash') + removeLabel + '</button>';
+          html += '</span>';
         }
+        html += '</span>';
       }
-      html += '</div></td></tr>';
+      html += '</div></article>';
     }
   }
 
@@ -188,6 +247,9 @@ export function renderAlerts() {
 }
 
 export function renderStatus() {
+  if (els.statusOffer) els.statusOffer.hidden = state.statusPublic !== false;
+  if (els.statusLive) els.statusLive.hidden = state.statusPublic !== true;
+  if (state.statusPublic !== true) return;
   if (!els.statusBanner || !els.statusList) return;
   var total = state.monitors.length;
   var down = 0;

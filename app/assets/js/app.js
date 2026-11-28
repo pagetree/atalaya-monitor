@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderRows } from './render.js';
+import { render, renderRows, renderStatus } from './render.js';
 
 function closeClear() {
   els.clearAsk.hidden = true;
@@ -10,7 +10,14 @@ function closeClear() {
 
 function onClick(event) {
   var btn = event.target.closest('[data-action]');
-  if (!btn || btn.tagName === 'SELECT') return;
+  if (!btn || btn.tagName === 'SELECT') {
+    if (state.moreId && !event.target.closest('.monitor-menu') && !event.target.closest('.monitor-more')) {
+      state.moreId = null;
+      state.pendingRemove = null;
+      renderRows();
+    }
+    return;
+  }
   var action = btn.getAttribute('data-action');
   var id = btn.getAttribute('data-id');
 
@@ -102,6 +109,25 @@ function onClick(event) {
         return;
       }
       return loadBoard().then(render);
+    });
+    return;
+  }
+
+  if (action === 'status-on' || action === 'status-off') {
+    if (state.saving) return;
+    var turnOn = action === 'status-on';
+    state.saving = true;
+    postMonitor('status-public', { on: turnOn }).then(function (data) {
+      state.saving = false;
+      if (!data || !data.ok) {
+        setBanner((data && data.error) || 'Could not save that change.');
+        return;
+      }
+      state.statusPublic = turnOn;
+      setBanner('');
+      renderStatus();
+      var next = $(turnOn ? 'status-off' : 'status-on');
+      if (next) next.focus();
     });
     return;
   }
@@ -266,6 +292,8 @@ export function init() {
   els.alerts = $('alert-list');
   els.statusBanner = $('status-banner');
   els.statusList = $('status-list');
+  els.statusOffer = $('status-offer');
+  els.statusLive = $('status-live');
   els.logRows = $('log-rows');
   els.logStatus = $('log-status');
   els.form = $('add-form');
@@ -286,11 +314,20 @@ export function init() {
       closeClear();
       return;
     }
-    if (!state.pendingRemove) return;
-    var id = state.pendingRemove;
+    if (state.editId) {
+      var editId = state.editId;
+      state.editId = null;
+      renderRows();
+      var editAgain = $('monitor-' + editId);
+      if (editAgain) editAgain.focus();
+      return;
+    }
+    if (!state.pendingRemove && !state.moreId) return;
+    var id = state.moreId || state.pendingRemove;
     state.pendingRemove = null;
+    state.moreId = null;
     renderRows();
-    var again = $('remove-' + id);
+    var again = $('more-' + id);
     if (again) again.focus();
   });
 

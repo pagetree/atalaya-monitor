@@ -41,6 +41,8 @@ try {
         $stmt = $db->prepare('DELETE FROM monitors WHERE user_id = :user_id');
         $stmt->execute(['user_id' => $user['id']]);
         board_out(['ok' => true]);
+    } elseif ($action === 'status-public') {
+        board_set_status_public($db, $user['id'], $body);
     } else {
         board_out(['ok' => false, 'error' => 'That request is not supported.'], 400);
     }
@@ -188,7 +190,40 @@ function board_list(PDO $db, string $userId): array
         ];
     }
 
-    return ['ok' => true, 'monitors' => $monitors, 'log' => $log];
+    return ['ok' => true, 'monitors' => $monitors, 'log' => $log, 'statusPublic' => board_status_public($db, $userId)];
+}
+
+function board_has_status_public(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'status_public'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
+function board_status_public(PDO $db, string $userId): bool
+{
+    if (!board_has_status_public($db)) {
+        return false;
+    }
+    $stmt = $db->prepare('SELECT status_public FROM users WHERE id = :id');
+    $stmt->execute(['id' => $userId]);
+    return board_flag($stmt->fetchColumn());
+}
+
+function board_set_status_public(PDO $db, string $userId, array $body): never
+{
+    if (!board_has_status_public($db)) {
+        board_out(['ok' => false, 'error' => 'The public page setting is not in the database yet.'], 500);
+    }
+    $on = !empty($body['on']);
+    $flag = $on ? 'TRUE' : 'FALSE';
+    $stmt = $db->prepare('UPDATE users SET status_public = ' . $flag . ', updated_at = NOW() WHERE id = :id');
+    $stmt->execute(['id' => $userId]);
+    board_out(['ok' => true, 'statusPublic' => $on]);
 }
 
 function board_worst(array $rows): ?array

@@ -12,6 +12,7 @@ export var state = {
   monitors: [],
   log: [],
   settings: { interval: 300000, period: 24 },
+  statusPublic: null,
   filter: '',
   saving: false,
   pendingRemove: null,

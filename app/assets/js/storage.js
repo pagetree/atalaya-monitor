@@ -63,6 +63,7 @@ function applyBoard(data) {
   }
   state.monitors = monitors;
   state.log = log;
+  state.statusPublic = !!(data && data.statusPublic);
 }
 
 export function loadBoard() {
