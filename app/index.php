@@ -16,6 +16,7 @@ require __DIR__ . '/includes/head.php';
 
       <?php require __DIR__ . '/includes/view-main.php'; ?>
       <?php require __DIR__ . '/includes/view-monitors.php'; ?>
+      <?php require __DIR__ . '/includes/view-monitor.php'; ?>
       <?php require __DIR__ . '/includes/view-add.php'; ?>
       <?php require __DIR__ . '/includes/view-alerts.php'; ?>
       <?php require __DIR__ . '/includes/view-log.php'; ?>

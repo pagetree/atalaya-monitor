@@ -8,7 +8,7 @@ $titleAttr = $headTitleId !== '' ? ' id="' . htmlspecialchars($headTitleId, ENT_
 $ledeAttr = $headTitleId !== '' ? ' id="' . htmlspecialchars($headTitleId, ENT_QUOTES, 'UTF-8') . '-lede"' : '';
 ?>
 <div class="page-head">
-  <h1<?= $titleAttr ?>><?= htmlspecialchars($headTitle, ENT_QUOTES, 'UTF-8') ?></h1>
+  <h1 class="page-title"><span id="dash-pip" class="monitor-pip" hidden></span><span<?= $titleAttr ?>><?= htmlspecialchars($headTitle, ENT_QUOTES, 'UTF-8') ?></span></h1>
   <p class="page-lede"<?= $ledeAttr ?>><?= htmlspecialchars($headLede, ENT_QUOTES, 'UTF-8') ?></p>
   <nav class="page-nav" aria-label="Sections">
     <?php foreach ($headNav as $item): ?>

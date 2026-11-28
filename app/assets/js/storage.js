@@ -64,6 +64,7 @@ function applyBoard(data) {
   state.monitors = monitors;
   state.log = log;
   state.statusPublic = !!(data && data.statusPublic);
+  state.boardReady = true;
 }
 
 export function loadBoard() {
@@ -79,6 +80,7 @@ export function loadBoard() {
     });
   }).then(function (res) {
     if (!res.ok || !res.data || !Array.isArray(res.data.monitors)) {
+      state.boardReady = true;
       setBanner((res.data && res.data.error) || 'The board could not be loaded.');
       return false;
     }
@@ -86,6 +88,7 @@ export function loadBoard() {
     applyBoard(res.data);
     return true;
   }, function () {
+    state.boardReady = true;
     setBanner('The board could not be loaded.');
     return false;
   });

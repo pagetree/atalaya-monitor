@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderRows, renderStatus } from './render.js';
+import { render, renderDetail, renderRows, renderStatus } from './render.js';
 
 function closeClear() {
   els.clearAsk.hidden = true;
@@ -11,6 +11,10 @@ function closeClear() {
 function onClick(event) {
   var btn = event.target.closest('[data-action]');
   if (!btn || btn.tagName === 'SELECT') {
+    var card = event.target.closest('.monitor-card');
+    if (card && !card.classList.contains('is-editing') && card.getAttribute('data-href') && !event.target.closest('a, button, input, select, label, .monitor-menu')) {
+      location.hash = card.getAttribute('data-href');
+    }
     if (state.moreId && !event.target.closest('.monitor-menu') && !event.target.closest('.monitor-more')) {
       state.moreId = null;
       state.pendingRemove = null;
@@ -251,10 +255,12 @@ function onAdd(event) {
 function syncView() {
   var hash = location.hash.replace(/^#/, '');
   if (hash === 'logs') hash = 'log';
+  var onMonitor = hash.indexOf('monitor/') === 0;
   var known = hash === 'main' || hash === 'monitors' || hash === 'log' || hash === 'settings' || hash === 'alerts' || hash === 'add' || hash === 'status';
-  var page = known ? hash : 'main';
+  var page = onMonitor ? 'monitor' : (known ? hash : 'main');
   $('view-main').hidden = page !== 'main';
   $('view-monitors').hidden = page !== 'monitors';
+  $('view-monitor').hidden = page !== 'monitor';
   $('view-add').hidden = page !== 'add';
   $('view-log').hidden = page !== 'log';
   $('view-settings').hidden = page !== 'settings';
@@ -267,7 +273,8 @@ function syncView() {
     alerts: ['Alerts', 'Notices from your checks.'],
     log: ['Logs', 'Every check on the board.'],
     status: ['Public Status Page', 'What visitors see about these services.'],
-    settings: ['Settings', 'Monitors stored on your account.']
+    settings: ['Settings', 'Monitors stored on your account.'],
+    monitor: ['Monitor', '']
   };
   var copy = titles[page] || titles.main;
   var titleEl = $('dash-title');
@@ -275,7 +282,7 @@ function syncView() {
   if (titleEl) titleEl.textContent = copy[0];
   if (ledeEl) ledeEl.textContent = copy[1];
   document.title = copy[0] + ' · atalaya';
-  var current = page === 'add' ? 'monitors' : page;
+  var current = page === 'add' || page === 'monitor' ? 'monitors' : page;
   var links = document.querySelectorAll('.page-nav > a');
   var i;
   for (i = 0; i < links.length; i += 1) {
@@ -288,6 +295,7 @@ export function init() {
   els.banner = $('banner');
   els.count = $('monitors-count');
   els.rows = $('monitor-rows');
+  els.detail = $('monitor-detail');
   els.recent = $('recent');
   els.alerts = $('alert-list');
   els.statusBanner = $('status-banner');
@@ -364,6 +372,7 @@ export function init() {
 
   window.addEventListener('hashchange', function () {
     syncView();
+    renderDetail();
     if (location.hash === '#add' && els.form && els.form.url) els.form.url.focus();
   });
   syncView();

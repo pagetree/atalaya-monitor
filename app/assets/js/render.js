@@ -1,5 +1,5 @@
 import { INTERVALS, els, state } from './state.js';
-import { $, clock, esc, hostFrom, parseUrl, stamp } from './util.js';
+import { $, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
 import { ico } from './icons.js';
 import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 
@@ -156,12 +156,12 @@ export function renderRows() {
         var live = sampleTone(m.last);
         if (live === 'down' || live === 'slow') cardTone = ' is-' + live;
       }
-      html += '<article class="monitor-card' + cardTone + (editing ? ' is-editing' : '') + '">';
+      html += '<article class="monitor-card' + cardTone + (editing ? ' is-editing' : '') + '" data-href="#monitor/' + encodeURIComponent(m.id) + '">';
       html += '<span class="monitor-pip ' + pipClass(m) + '" aria-hidden="true"></span>';
       html += '<div class="monitor-id">';
-      html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(title) + '</a>';
+      html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="#monitor/' + encodeURIComponent(m.id) + '">' + esc(title) + '</a>';
       html += '<p class="monitor-meta">';
-      if (custom) html += '<span class="monitor-host">' + esc(m.url) + '</span>';
+      if (custom) html += '<a class="monitor-host" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(m.url) + '</a>';
       html += '<span class="monitor-kind">' + kindLabel(m.kind) + '</span>';
       html += '<span class="monitor-streak">' + esc(streakText(m)) + '</span>';
       html += '</p></div>';
@@ -314,6 +314,240 @@ export function renderLog() {
   els.logRows.innerHTML = html;
 }
 
+function statusWord(m) {
+  if (m.paused) return { word: 'Paused', tone: 'is-wait' };
+  if (!m.last) return { word: 'Waiting', tone: 'is-wait' };
+  var tone = sampleTone(m.last);
+  if (tone === 'up') return { word: 'Up', tone: 'is-up' };
+  if (tone === 'down') return { word: 'Down', tone: 'is-down' };
+  if (tone === 'slow') return { word: 'Slow', tone: 'is-slow' };
+  return { word: 'Waiting', tone: 'is-wait' };
+}
+
+function pctText(pct) {
+  if (pct == null) return 'No checks';
+  var n = Math.round(pct * 10) / 10;
+  return (n % 1 === 0 ? String(n) : n.toFixed(1)) + '%';
+}
+
+function hourCount(n) {
+  if (!n) return '0 hours down';
+  return n === 1 ? '1 hour down' : n + ' hours down';
+}
+
+function samplesSince(monitor, ms) {
+  var start = Date.now() - ms;
+  var kept = [];
+  var samples = monitor.samples || [];
+  var i;
+  for (i = 0; i < samples.length; i += 1) {
+    if (samples[i].at >= start) kept.push(samples[i]);
+  }
+  return kept;
+}
+
+function windowStats(samples) {
+  var down = 0;
+  var known = 0;
+  var times = [];
+  var i;
+  for (i = 0; i < samples.length; i += 1) {
+    var tone = sampleTone(samples[i]);
+    if (tone === 'down') down += 1;
+    if (tone === 'up' || tone === 'slow' || tone === 'down') known += 1;
+    if (samples[i].ms != null) times.push({ at: samples[i].at, ms: samples[i].ms });
+  }
+  return {
+    down: down,
+    pct: known ? ((known - down) / known) * 100 : null,
+    times: times
+  };
+}
+
+function hourBars(monitor) {
+  var start = Date.now() - (24 * 3600000);
+  var cells = [];
+  var rank = { empty: 0, up: 1, slow: 2, down: 3 };
+  var i;
+  for (i = 0; i < 24; i += 1) cells.push('empty');
+  var samples = monitor.samples || [];
+  for (i = 0; i < samples.length; i += 1) {
+    var sample = samples[i];
+    if (sample.at < start) continue;
+    var idx = Math.floor((sample.at - start) / 3600000);
+    if (idx < 0 || idx > 23) continue;
+    var tone = sampleTone(sample);
+    if (tone !== 'up' && tone !== 'slow' && tone !== 'down') tone = 'empty';
+    if (rank[tone] > rank[cells[idx]]) cells[idx] = tone;
+  }
+  return cells;
+}
+
+function replyChart(times) {
+  if (!times.length) return '';
+  var w = 720;
+  var h = 168;
+  var padL = 44;
+  var padR = 12;
+  var padT = 16;
+  var padB = 28;
+  var max = 1;
+  var i;
+  for (i = 0; i < times.length; i += 1) {
+    if (times[i].ms > max) max = times[i].ms;
+  }
+  var minAt = times[0].at;
+  var maxAt = times[times.length - 1].at;
+  var span = maxAt - minAt || 1;
+  var coords = [];
+  for (i = 0; i < times.length; i += 1) {
+    var x = padL + ((times[i].at - minAt) / span) * (w - padL - padR);
+    var y = padT + (1 - (times[i].ms / max)) * (h - padT - padB);
+    coords.push(x.toFixed(1) + ',' + y.toFixed(1));
+  }
+  var line = coords.join(' ');
+  var area = padL + ',' + (h - padB) + ' ' + line + ' ' + (w - padR) + ',' + (h - padB);
+  var mark = '';
+  if (times.length === 1) {
+    var pair = coords[0].split(',');
+    mark = '<circle cx="' + pair[0] + '" cy="' + pair[1] + '" r="4" />';
+  }
+  var mid = Math.round(max / 2);
+  function yOf(ms) {
+    return padT + (1 - (ms / max)) * (h - padT - padB);
+  }
+  return '<svg class="detail-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Reply time for the last 24 hours">' +
+    '<line x1="' + padL + '" y1="' + yOf(max).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + yOf(max).toFixed(1) + '" />' +
+    '<line x1="' + padL + '" y1="' + yOf(mid).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + yOf(mid).toFixed(1) + '" />' +
+    '<line x1="' + padL + '" y1="' + (h - padB) + '" x2="' + (w - padR) + '" y2="' + (h - padB) + '" />' +
+    '<text x="0" y="' + (yOf(max) + 4).toFixed(1) + '">' + max + ' ms</text>' +
+    '<text x="0" y="' + (h - padB + 4) + '">0</text>' +
+    '<polygon points="' + area + '" />' +
+    '<polyline points="' + line + '" />' +
+    mark +
+    '<text class="axis" x="' + padL + '" y="' + (h - 8) + '">' + esc(stamp(minAt)) + '</text>' +
+    '<text class="axis end" x="' + (w - padR) + '" y="' + (h - 8) + '">' + esc(stamp(maxAt)) + '</text>' +
+    '</svg>';
+}
+
+function metric(label, value) {
+  return '<div><p class="detail-metric">' + esc(value) + '</p><p class="detail-kicker">' + esc(label) + '</p></div>';
+}
+
+function periodCard(label, pct, note) {
+  var tone = pct == null ? '' : (pct >= 100 ? ' is-up' : ' is-down');
+  return '<article class="detail-card"><p class="detail-kicker">' + esc(label) + '</p><p class="detail-figure' + tone + '">' + esc(pctText(pct)) + '</p><p class="detail-note">' + esc(note) + '</p></article>';
+}
+
+function downList(monitor) {
+  var html = '';
+  var n = 0;
+  var i;
+  for (i = 0; i < state.log.length; i += 1) {
+    var entry = state.log[i];
+    if (entry.url !== monitor.url || sampleTone(entry) !== 'down') continue;
+    html += '<li><span>' + esc(stamp(entry.at)) + '</span><span>' + esc(detailText(entry) || 'Down') + '</span></li>';
+    n += 1;
+    if (n === 8) break;
+  }
+  if (!html) return '<p class="detail-quiet">No down checks in the recent log.</p>';
+  return '<ul class="detail-downs">' + html + '</ul>';
+}
+
+function setMonitorHead(name, lede, tone) {
+  var titleEl = $('dash-title');
+  var ledeEl = $('dash-title-lede');
+  var pip = $('dash-pip');
+  if (titleEl) titleEl.textContent = name;
+  if (ledeEl) ledeEl.textContent = lede;
+  document.title = name + ' · atalaya';
+  if (!pip) return;
+  pip.hidden = !tone;
+  pip.className = 'monitor-pip' + (tone ? ' ' + tone : '');
+}
+
+export function renderDetail() {
+  var pip = $('dash-pip');
+  var hash = location.hash.replace(/^#/, '');
+  if (hash.indexOf('monitor/') !== 0) {
+    if (pip) pip.hidden = true;
+    return;
+  }
+  if (!els.detail) return;
+  var id = '';
+  try { id = decodeURIComponent(hash.slice(8)); } catch (e) { id = hash.slice(8); }
+  if (!state.boardReady) {
+    setMonitorHead('Monitor', 'Loading this monitor.', '');
+    els.detail.innerHTML = '<p class="detail-quiet">Loading this monitor.</p>';
+    return;
+  }
+  var monitor = findMonitor(id);
+  if (!monitor) {
+    setMonitorHead('Monitor', 'That monitor is not on your account.', '');
+    els.detail.innerHTML = '<p class="detail-quiet">That monitor is not on your account. <a href="#monitors">Back to monitors</a></p>';
+    return;
+  }
+  var live = statusWord(monitor);
+  setMonitorHead(monitor.name, kindLabel(monitor.kind) + ' monitor', live.tone);
+  var day = windowStats(samplesSince(monitor, 24 * 3600000));
+  var week = windowStats(samplesSince(monitor, 7 * 86400000));
+  var monthSamples = windowStats(samplesSince(monitor, 30 * 86400000));
+  var monthPct = monthSamples.pct;
+  var monthNote = monthPct == null ? 'No checks in this window' : hourCount(monthSamples.down);
+  if (monitor.checks && monitor.checks.total) {
+    var ok = monitor.checks.total - monitor.checks.down;
+    if (ok < 0) ok = 0;
+    monthPct = (ok / monitor.checks.total) * 100;
+    monthNote = monitor.checks.down === 1 ? '1 check down' : monitor.checks.down + ' checks down';
+  }
+  var bars = hourBars(monitor);
+  var barHtml = '';
+  var i;
+  for (i = 0; i < bars.length; i += 1) barHtml += '<span class="is-' + bars[i] + '"></span>';
+  var lastFigure = monitor.last ? ago(monitor.last.at) : 'No check yet';
+  var lastNote = 'Checked every ' + intervalLabel(monitor.interval);
+  if (monitor.last && monitor.last.ms != null) lastNote += ', reply ' + monitor.last.ms + ' ms';
+  var times = day.times;
+  var avg = 0;
+  var min = 0;
+  var max = 0;
+  if (times.length) {
+    min = times[0].ms;
+    max = times[0].ms;
+    for (i = 0; i < times.length; i += 1) {
+      avg += times[i].ms;
+      if (times[i].ms < min) min = times[i].ms;
+      if (times[i].ms > max) max = times[i].ms;
+    }
+    avg = Math.round(avg / times.length);
+  }
+  var html = '';
+  html += '<p class="detail-address"><a href="' + esc(monitor.url) + '" target="_blank" rel="noopener noreferrer">' + esc(monitor.url) + '</a></p>';
+  html += '<div class="detail-grid">';
+  html += '<article class="detail-card"><p class="detail-kicker">Current status</p><p class="detail-figure ' + live.tone + '">' + esc(live.word) + '</p><p class="detail-note">' + esc(streakText(monitor)) + '</p></article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Last check</p><p class="detail-figure">' + esc(lastFigure) + '</p><p class="detail-note">' + esc(lastNote) + '</p></article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Last 24 hours</p><div class="detail-bar-row"><span class="detail-bars" aria-hidden="true">' + barHtml + '</span><strong class="' + (day.pct == null ? '' : (day.down ? 'is-down' : 'is-up')) + '">' + esc(pctText(day.pct)) + '</strong></div><p class="detail-note">' + esc(day.pct == null ? 'No checks in this window' : hourCount(day.down)) + '</p></article>';
+  html += '</div>';
+  html += '<div class="detail-periods">';
+  html += periodCard('Last 7 days', week.pct, week.pct == null ? 'No checks in this window' : hourCount(week.down));
+  html += periodCard('Last 30 days', monthPct, monthNote);
+  html += '</div>';
+  html += '<article class="detail-card detail-chart"><p class="detail-kicker">Reply time, last 24 hours</p>';
+  if (times.length) {
+    html += replyChart(times);
+    html += '<div class="detail-metrics">';
+    html += metric('Average', avg + ' ms');
+    html += metric('Minimum', min + ' ms');
+    html += metric('Maximum', max + ' ms');
+    html += '</div>';
+  } else {
+    html += '<p class="detail-quiet">No reply times in the last 24 hours.</p>';
+  }
+  html += '</article>';
+  html += '<article class="detail-card detail-log"><p class="detail-kicker">Down checks</p>' + downList(monitor) + '</article>';
+  els.detail.innerHTML = html;
+}
+
 export function render() {
   renderSummary();
   renderRows();
@@ -321,4 +555,5 @@ export function render() {
   renderAlerts();
   renderStatus();
   renderLog();
+  renderDetail();
 }

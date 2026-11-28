@@ -87,11 +87,19 @@ header.dash {
 }
 
 .page-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   margin: 0;
   font-size: clamp(1.5rem, 2.4vw, 1.85rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
+}
+
+#dash-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .page-lede {
