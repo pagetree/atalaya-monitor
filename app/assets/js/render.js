@@ -416,7 +416,7 @@ function replyChart(times) {
   function yOf(ms) {
     return padT + (1 - (ms / max)) * (h - padT - padB);
   }
-  return '<svg class="detail-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Reply time for the last 24 hours">' +
+  return '<svg class="detail-svg ' + (arguments[1] || '') + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Reply time for the last 24 hours">' +
     '<line x1="' + padL + '" y1="' + yOf(max).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + yOf(max).toFixed(1) + '" />' +
     '<line x1="' + padL + '" y1="' + yOf(mid).toFixed(1) + '" x2="' + (w - padR) + '" y2="' + yOf(mid).toFixed(1) + '" />' +
     '<line x1="' + padL + '" y1="' + (h - padB) + '" x2="' + (w - padR) + '" y2="' + (h - padB) + '" />' +
@@ -439,19 +439,54 @@ function periodCard(label, pct, note) {
   return '<article class="detail-card"><p class="detail-kicker">' + esc(label) + '</p><p class="detail-figure' + tone + '">' + esc(pctText(pct)) + '</p><p class="detail-note">' + esc(note) + '</p></article>';
 }
 
-function downList(monitor) {
-  var html = '';
+function regionsCard(monitor) {
+  var byRegion = {};
+  var spots = monitor.spots || [];
+  var i;
+  for (i = 0; i < spots.length; i += 1) byRegion[spots[i].region] = spots[i];
+  var html = '<article class="detail-card detail-regions"><p class="detail-kicker">Regions</p><ul>';
+  var regions = monitor.regions || [];
+  for (i = 0; i < regions.length; i += 1) {
+    var id = regions[i];
+    var spot = byRegion[id];
+    var word = 'Waiting';
+    var tone = 'is-wait';
+    var meta = 'No check yet';
+    if (spot) {
+      var toneName = sampleTone(spot);
+      if (toneName === 'up') { word = 'Up'; tone = 'is-up'; }
+      else if (toneName === 'down') { word = 'Down'; tone = 'is-down'; }
+      else if (toneName === 'slow') { word = 'Slow'; tone = 'is-slow'; }
+      meta = spot.ms != null ? spot.ms + ' ms' : ago(spot.at);
+    }
+    html += '<li><span class="detail-region">' + esc(PLACES[id] || id) + '</span>';
+    html += '<span class="detail-region-state ' + tone + '">' + word + '</span>';
+    html += '<span class="detail-region-ms">' + esc(meta) + '</span></li>';
+  }
+  html += '</ul></article>';
+  return html;
+}
+
+function incidentsCard(monitor) {
+  var html = '<article class="detail-card detail-incidents"><p class="detail-kicker">Latest incidents</p>';
+  var items = '';
   var n = 0;
   var i;
   for (i = 0; i < state.log.length; i += 1) {
     var entry = state.log[i];
     if (entry.url !== monitor.url || sampleTone(entry) !== 'down') continue;
-    html += '<li><span>' + esc(stamp(entry.at)) + '</span><span>' + esc(detailText(entry) || 'Down') + '</span></li>';
+    var where = entry.region && PLACES[entry.region] ? PLACES[entry.region] : '';
+    items += '<li><span>' + esc(stamp(entry.at)) + (where ? ', ' + esc(where) : '') + '</span><span>' + esc(detailText(entry) || 'Down') + '</span></li>';
     n += 1;
     if (n === 8) break;
   }
-  if (!html) return '<p class="detail-quiet">No down checks in the recent log.</p>';
-  return '<ul class="detail-downs">' + html + '</ul>';
+  if (!items) {
+    html += '<div class="detail-clear"><p class="detail-clear-title">No incidents</p><p>Nothing has been down in the recent checks.</p></div>';
+  } else {
+    html += '<ul class="detail-downs">' + items + '</ul>';
+  }
+  html += '</article>';
+  return html;
 }
 
 function setMonitorHead(name, lede, tone) {
@@ -532,9 +567,10 @@ export function renderDetail() {
   html += periodCard('Last 7 days', week.pct, week.pct == null ? 'No checks in this window' : hourCount(week.down));
   html += periodCard('Last 30 days', monthPct, monthNote);
   html += '</div>';
+  html += regionsCard(monitor);
   html += '<article class="detail-card detail-chart"><p class="detail-kicker">Reply time, last 24 hours</p>';
   if (times.length) {
-    html += replyChart(times);
+    html += replyChart(times, live.tone);
     html += '<div class="detail-metrics">';
     html += metric('Average', avg + ' ms');
     html += metric('Minimum', min + ' ms');
@@ -544,7 +580,7 @@ export function renderDetail() {
     html += '<p class="detail-quiet">No reply times in the last 24 hours.</p>';
   }
   html += '</article>';
-  html += '<article class="detail-card detail-log"><p class="detail-kicker">Down checks</p>' + downList(monitor) + '</article>';
+  html += incidentsCard(monitor);
   els.detail.innerHTML = html;
 }
 

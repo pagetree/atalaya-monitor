@@ -214,9 +214,34 @@ export function normalizeMonitor(m) {
     notify: m.notify === 'email' ? 'email' : 'email',
     paused: Boolean(m.paused),
     last: normalizeLast(m.last),
+    spots: spotsFrom(m.spots),
     samples: normalizeSamples(m.samples),
     checks: checksFrom(m.checks)
   };
+}
+
+function spotsFrom(list) {
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  var i;
+  for (i = 0; i < list.length; i += 1) {
+    var spot = list[i];
+    if (!spot || !STATES[spot.state]) continue;
+    var at = Number(spot.at);
+    if (!isFinite(at)) continue;
+    var ms = spot.ms == null ? null : Number(spot.ms);
+    var code = spot.code == null ? null : Number(spot.code);
+    var region = typeof spot.region === 'string' ? spot.region.slice(0, 20) : '';
+    if (!region) continue;
+    out.push({
+      region: region,
+      state: spot.state,
+      at: at,
+      ms: isFinite(ms) ? ms : null,
+      code: isFinite(code) ? code : null
+    });
+  }
+  return out;
 }
 
 function checksFrom(checks) {

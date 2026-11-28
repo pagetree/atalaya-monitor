@@ -185,6 +185,7 @@ function board_list(PDO $db, string $userId): array
             'notify' => 'email',
             'paused' => board_flag($row['paused']),
             'last' => board_worst($latest[$id] ?? []),
+            'spots' => board_spots($latest[$id] ?? []),
             'samples' => $samples[$id] ?? [],
             'checks' => $counts[$id] ?? null,
         ];
@@ -224,6 +225,21 @@ function board_set_status_public(PDO $db, string $userId, array $body): never
     $stmt = $db->prepare('UPDATE users SET status_public = ' . $flag . ', updated_at = NOW() WHERE id = :id');
     $stmt->execute(['id' => $userId]);
     board_out(['ok' => true, 'statusPublic' => $on]);
+}
+
+function board_spots(array $rows): array
+{
+    $out = [];
+    foreach ($rows as $row) {
+        $out[] = [
+            'region' => (string) $row['region'],
+            'state' => (string) $row['state'],
+            'code' => $row['http_code'] === null ? null : (int) $row['http_code'],
+            'ms' => $row['ms'] === null ? null : (int) $row['ms'],
+            'at' => (int) $row['at_ms'],
+        ];
+    }
+    return $out;
 }
 
 function board_worst(array $rows): ?array
