@@ -369,7 +369,7 @@ function hourBars(monitor) {
   var cells = [];
   var rank = { empty: 0, up: 1, slow: 2, down: 3 };
   var i;
-  for (i = 0; i < 24; i += 1) cells.push('empty');
+  for (i = 0; i < 24; i += 1) cells.push({ tone: 'empty', ms: null, at: start + (i * 3600000) });
   var samples = monitor.samples || [];
   for (i = 0; i < samples.length; i += 1) {
     var sample = samples[i];
@@ -378,9 +378,32 @@ function hourBars(monitor) {
     if (idx < 0 || idx > 23) continue;
     var tone = sampleTone(sample);
     if (tone !== 'up' && tone !== 'slow' && tone !== 'down') tone = 'empty';
-    if (rank[tone] > rank[cells[idx]]) cells[idx] = tone;
+    if (rank[tone] > rank[cells[idx].tone]) {
+      cells[idx].tone = tone;
+      cells[idx].ms = sample.ms;
+      cells[idx].at = sample.at;
+    }
   }
   return cells;
+}
+
+function hourTip(cell) {
+  var word = cell.tone === 'up' ? 'Up' : cell.tone === 'down' ? 'Down' : cell.tone === 'slow' ? 'Slow' : 'No check';
+  var lines = '<strong>' + word + '</strong><span>' + esc(stamp(cell.at)) + '</span>';
+  if (cell.ms != null) lines += '<span>' + esc(String(cell.ms)) + ' ms</span>';
+  return lines;
+}
+
+function incidentCount(monitor, ms) {
+  var start = Date.now() - ms;
+  var n = 0;
+  var i;
+  for (i = 0; i < state.log.length; i += 1) {
+    var entry = state.log[i];
+    if (entry.url !== monitor.url || entry.at < start) continue;
+    if (sampleTone(entry) === 'down') n += 1;
+  }
+  return n;
 }
 
 function replyChart(times) {
@@ -434,8 +457,13 @@ function metric(label, value) {
   return '<div><p class="detail-metric">' + esc(value) + '</p><p class="detail-kicker">' + esc(label) + '</p></div>';
 }
 
-function periodCard(label, pct, note) {
-  var tone = pct == null ? '' : (pct >= 100 ? ' is-up' : ' is-down');
+function periodCard(label, pct, note, incidents) {
+  var tone = '';
+  if (pct != null) {
+    var shown = Math.round(pct * 10) / 10;
+    if (shown >= 100) tone = ' is-up';
+    else if (incidents > 0) tone = ' is-down';
+  }
   return '<article class="detail-card"><p class="detail-kicker">' + esc(label) + '</p><p class="detail-figure' + tone + '">' + esc(pctText(pct)) + '</p><p class="detail-note">' + esc(note) + '</p></article>';
 }
 
@@ -538,7 +566,11 @@ export function renderDetail() {
   var bars = hourBars(monitor);
   var barHtml = '';
   var i;
-  for (i = 0; i < bars.length; i += 1) barHtml += '<span class="is-' + bars[i] + '"></span>';
+  for (i = 0; i < bars.length; i += 1) {
+    var edge = i < 3 ? ' is-start' : (i > 20 ? ' is-end' : '');
+    barHtml += '<span class="detail-bar is-' + bars[i].tone + edge + '" tabindex="0">';
+    barHtml += '<span class="detail-tip">' + hourTip(bars[i]) + '</span></span>';
+  }
   var lastFigure = monitor.last ? ago(monitor.last.at) : 'No check yet';
   var lastNote = 'Checked every ' + intervalLabel(monitor.interval);
   if (monitor.last && monitor.last.ms != null) lastNote += ', reply ' + monitor.last.ms + ' ms';
@@ -561,11 +593,11 @@ export function renderDetail() {
   html += '<div class="detail-grid">';
   html += '<article class="detail-card"><p class="detail-kicker">Current status</p><p class="detail-figure ' + live.tone + '">' + esc(live.word) + '</p><p class="detail-note">' + esc(streakText(monitor)) + '</p></article>';
   html += '<article class="detail-card"><p class="detail-kicker">Last check</p><p class="detail-figure">' + esc(lastFigure) + '</p><p class="detail-note">' + esc(lastNote) + '</p></article>';
-  html += '<article class="detail-card"><p class="detail-kicker">Last 24 hours</p><div class="detail-bar-row"><span class="detail-bars" aria-hidden="true">' + barHtml + '</span><strong class="' + (day.pct == null ? '' : (day.down ? 'is-down' : 'is-up')) + '">' + esc(pctText(day.pct)) + '</strong></div><p class="detail-note">' + esc(day.pct == null ? 'No checks in this window' : hourCount(day.down)) + '</p></article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Last 24 hours</p><div class="detail-bar-row"><span class="detail-bars">' + barHtml + '</span><strong class="' + (day.pct == null ? '' : (day.down ? 'is-down' : 'is-up')) + '">' + esc(pctText(day.pct)) + '</strong></div><p class="detail-note">' + esc(day.pct == null ? 'No checks in this window' : hourCount(day.down)) + '</p></article>';
   html += '</div>';
   html += '<div class="detail-periods">';
-  html += periodCard('Last 7 days', week.pct, week.pct == null ? 'No checks in this window' : hourCount(week.down));
-  html += periodCard('Last 30 days', monthPct, monthNote);
+  html += periodCard('Last 7 days', week.pct, week.pct == null ? 'No checks in this window' : hourCount(week.down), incidentCount(monitor, 7 * 86400000));
+  html += periodCard('Last 30 days', monthPct, monthNote, incidentCount(monitor, 30 * 86400000));
   html += '</div>';
   html += regionsCard(monitor);
   html += '<article class="detail-card detail-chart"><p class="detail-kicker">Reply time, last 24 hours</p>';
