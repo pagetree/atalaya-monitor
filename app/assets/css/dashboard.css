@@ -186,10 +186,12 @@
 }
 
 .public-board {
-  max-width: 44rem;
+  width: 100%;
   margin-top: 8px;
-  border: 1px solid #d9d9d9;
+  border: 1px solid #e6e6e8;
+  border-radius: 16px;
   background: #fff;
+  overflow: hidden;
 }
 
 #status-banner {
@@ -396,102 +398,120 @@ footer p {
 }
 
 .status-offer {
-  max-width: 52rem;
+  width: 100%;
 }
 
 .status-offer-card {
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-  gap: 28px 36px;
-  align-items: center;
-  padding: 22px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "copy action"
+    "preview preview";
+  gap: 28px 40px;
+  align-items: start;
+  width: 100%;
+  padding: 40px 40px 28px;
   background: #fff;
-  border: 1px solid #e4e4e7;
-  border-radius: 16px;
-  box-shadow: 0 12px 32px rgba(20, 20, 20, 0.06);
+  border: 1px solid #e6e6e8;
+  border-radius: 20px;
 }
 
-.status-preview-note {
-  margin: 0 0 10px;
+.status-offer-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+#status-on {
+  grid-area: action;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 1.05rem;
+}
+
+.status-offer-copy h2 {
+  margin: 0;
+  max-width: 14ch;
+  font-size: clamp(2.1rem, 3.2vw, 2.85rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+}
+
+.status-offer-copy p {
+  margin: 16px 0 0;
+  max-width: 36rem;
   color: #3d3d3d;
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 1.2rem;
+  line-height: 1.45;
+}
+
+.status-preview {
+  grid-area: preview;
 }
 
 .status-preview-board {
-  background: #fff;
-  border: 1px solid #e4e4e7;
-  border-radius: 10px;
+  background: #f6f6f7;
+  border-radius: 14px;
   overflow: hidden;
 }
 
 .status-preview-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0;
-  padding: 14px 16px;
-  border-bottom: 1px solid #ececec;
-  font-size: 1.02rem;
+  padding: 20px 24px;
+  background: #fff;
+  border-bottom: 1px solid #ececee;
+  font-size: 1.25rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
+}
+
+.status-preview-pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #0b7a32;
+  box-shadow: 0 0 0 5px #e5f6eb;
+  flex: none;
+}
+
+.status-preview-pip.is-slow {
+  background: #c2410c;
+  box-shadow: 0 0 0 5px #fff1e6;
 }
 
 .status-preview ul {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 6px 0;
 }
 
 .status-preview li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f2f2f2;
+  gap: 16px;
+  padding: 14px 24px;
 }
 
-.status-preview li:last-child {
-  border-bottom: 0;
-}
-
-.status-preview-track {
+.status-preview-line {
   display: block;
+  width: min(42%, 280px);
   height: 8px;
-  border-radius: 4px;
-  background: #ececee;
+  border-radius: 99px;
+  background: #e4e4e7;
 }
 
-.status-preview-track.w1 {
-  width: 74%;
+.status-preview-line.short {
+  width: min(28%, 180px);
 }
 
-.status-preview-track.w2 {
-  width: 52%;
-}
-
-.status-preview-track.w3 {
-  width: 63%;
-}
-
-.status-offer-copy h2 {
-  margin: 0;
-  font-size: 1.85rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-}
-
-.status-offer-copy p {
-  margin: 12px 0 0;
-  max-width: 28rem;
-  color: #3d3d3d;
-}
-
-.status-offer-copy .solid {
-  margin-top: 22px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 8px;
+.status-preview-line.mid {
+  width: min(34%, 220px);
 }
 
 .status-off-row {
@@ -520,11 +540,21 @@ button.status-off:active {
 @media (max-width: 760px) {
   .status-offer-card {
     grid-template-columns: 1fr;
-    gap: 22px;
-    padding: 16px;
+    grid-template-areas:
+      "copy"
+      "action"
+      "preview";
+    gap: 20px;
+    padding: 24px 18px 18px;
   }
 
-  .status-offer-copy .solid {
+  #status-on {
     width: 100%;
+  }
+
+  .status-preview li,
+  .status-preview-banner {
+    padding-left: 16px;
+    padding-right: 16px;
   }
 }
