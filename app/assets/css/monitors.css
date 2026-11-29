@@ -92,23 +92,23 @@
 .monitor-type-badge {
   display: inline-flex;
   align-items: center;
-  width: fit-content;
-  margin-top: 8px;
-  padding: 3px 9px;
+  justify-content: center;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #7a7a81;
+  background: #6b7280;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
-  line-height: 1;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .monitor-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 12px;
   margin: 4px 0 0;
   color: #3d3d3d;
