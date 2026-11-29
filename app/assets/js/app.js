@@ -5,6 +5,7 @@ import { render, renderDetail, renderRows, renderStatus } from './render.js';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
+var INTERVAL_LONG_WORDS = ['1 minute', '5 minutes', '15 minutes', '30 minutes', '60 minutes'];
 
 function closeClear() {
   els.clearAsk.hidden = true;
@@ -289,6 +290,15 @@ function intervalText(ms) {
   return '5 min';
 }
 
+function intervalLongText(ms) {
+  var i;
+  ms = cleanInterval(ms);
+  for (i = 0; i < INTERVAL_STOPS.length; i += 1) {
+    if (INTERVAL_STOPS[i] === ms) return INTERVAL_LONG_WORDS[i];
+  }
+  return '5 minutes';
+}
+
 function syncIntervalUi(fromSlider) {
   if (!els.form || !els.form.interval) return;
   var slider = $('interval-slider');
@@ -310,6 +320,8 @@ function syncIntervalUi(fromSlider) {
   }
   var now = $('interval-now');
   if (now) now.textContent = intervalText(value);
+  var nowLong = $('interval-now-long');
+  if (nowLong) nowLong.textContent = intervalLongText(value);
 }
 
 function syncView() {

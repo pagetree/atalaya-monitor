@@ -224,6 +224,18 @@
   font-weight: 700;
 }
 
+#view-add .cadence-slider-note {
+  margin: 8px 0 0;
+  color: #3f4654;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+#view-add .cadence-slider-note strong {
+  color: #1e356e;
+  font-weight: 800;
+}
+
 #view-add #interval-now {
   color: #0033a0;
   font-size: 1.45rem;
@@ -233,7 +245,7 @@
 
 #view-add .cadence-slider {
   width: 100%;
-  margin-top: 14px;
+  margin-top: 12px;
   padding: 0 calc(var(--cadence-thumb-size) / 2);
   height: var(--cadence-thumb-size);
   border: 0;

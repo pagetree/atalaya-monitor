@@ -69,6 +69,7 @@
       </div>
       <div class="cadence-slider-wrap">
         <label class="cadence-slider-label" for="interval-slider">Check every <strong id="interval-now">5 min</strong></label>
+        <p class="cadence-slider-note">Your monitor will be checked every <strong id="interval-now-long">5 minutes</strong>. We recommend using at least 1 minute checks.</p>
         <input id="interval-slider" class="cadence-slider" type="range" min="0" max="4" step="1" value="1">
         <input type="hidden" name="interval" value="300000">
       </div>
