@@ -255,6 +255,41 @@ export function syncSelectAll() {
   box.checked = total > 0 && n === total;
   box.indeterminate = n > 0 && n < total;
   box.disabled = total === 0;
+  syncBulkActions();
+}
+
+export function syncBulkActions() {
+  var wrap = $('monitor-bulk');
+  var btn = $('bulk-more');
+  var menu = $('bulk-menu');
+  if (!wrap || !btn || !menu) return;
+  var n = 0;
+  var id;
+  for (id in state.selected) {
+    if (Object.prototype.hasOwnProperty.call(state.selected, id) && state.selected[id]) n += 1;
+  }
+  if (n < 1) {
+    wrap.hidden = true;
+    state.bulkOpen = false;
+    state.pendingBulkRemove = false;
+    menu.hidden = true;
+    menu.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  wrap.hidden = false;
+  btn.setAttribute('aria-expanded', state.bulkOpen ? 'true' : 'false');
+  if (!state.bulkOpen) {
+    menu.hidden = true;
+    menu.innerHTML = '';
+    return;
+  }
+  var removeLabel = state.pendingBulkRemove ? 'Confirm remove' : 'Remove';
+  menu.hidden = false;
+  menu.innerHTML =
+    '<button type="button" class="act" role="menuitem" data-action="bulk-pause">' + ico('pause') + 'Pause</button>' +
+    '<button type="button" class="act" role="menuitem" data-action="bulk-resume">' + ico('play') + 'Resume</button>' +
+    '<button type="button" class="act" role="menuitem" data-action="bulk-remove" id="bulk-remove">' + ico('trash') + removeLabel + '</button>';
 }
 
 export function renderRecent() {

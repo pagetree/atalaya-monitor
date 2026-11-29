@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderDetail, renderRows, renderStatus, syncSelectAll } from './render.js';
+import { render, renderDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
@@ -30,6 +30,87 @@ function closeClear() {
   if (state.returnFocus && state.returnFocus.focus) state.returnFocus.focus();
 }
 
+function selectedIds() {
+  var ids = [];
+  var id;
+  for (id in state.selected) {
+    if (!Object.prototype.hasOwnProperty.call(state.selected, id) || !state.selected[id]) continue;
+    if (findMonitor(id)) ids.push(id);
+  }
+  return ids;
+}
+
+function runBulkAction(action) {
+  var ids = selectedIds();
+  if (!ids.length || state.saving) return;
+
+  if (action === 'bulk-remove') {
+    if (!state.pendingBulkRemove) {
+      state.pendingBulkRemove = true;
+      syncBulkActions();
+      var confirmBtn = $('bulk-remove');
+      if (confirmBtn) confirmBtn.focus();
+      return;
+    }
+  }
+
+  var wantsPause = action === 'bulk-pause';
+  var wantsResume = action === 'bulk-resume';
+  var wantsDelete = action === 'bulk-remove';
+  var queue = [];
+  var i;
+  for (i = 0; i < ids.length; i += 1) {
+    var monitor = findMonitor(ids[i]);
+    if (!monitor) continue;
+    if (wantsPause && monitor.paused) continue;
+    if (wantsResume && !monitor.paused) continue;
+    queue.push(ids[i]);
+  }
+  if (!queue.length) {
+    state.bulkOpen = false;
+    state.pendingBulkRemove = false;
+    syncBulkActions();
+    return;
+  }
+
+  state.saving = true;
+  var index = 0;
+
+  function finishOk() {
+    state.saving = false;
+    state.bulkOpen = false;
+    state.pendingBulkRemove = false;
+    state.selected = {};
+    return loadBoard().then(function () {
+      syncGroupOptions();
+      render();
+    });
+  }
+
+  function fail(message) {
+    state.saving = false;
+    setBanner(message || 'Could not save that change.');
+    syncBulkActions();
+  }
+
+  function step() {
+    if (index >= queue.length) return finishOk();
+    var nextId = queue[index];
+    index += 1;
+    var payload = { id: nextId };
+    var kind = wantsDelete ? 'delete' : 'pause';
+    return postMonitor(kind, payload).then(function (data) {
+      if (!data || !data.ok) {
+        fail((data && data.error) || (wantsDelete ? 'Could not remove that monitor.' : 'Could not save that change.'));
+        return;
+      }
+      return step();
+    });
+  }
+
+  return step();
+}
+
 function onClick(event) {
   var btn = event.target.closest('[data-action]');
   if (!btn || btn.tagName === 'SELECT') {
@@ -42,10 +123,28 @@ function onClick(event) {
       state.pendingRemove = null;
       renderRows();
     }
+    if (state.bulkOpen && !event.target.closest('#monitor-bulk')) {
+      state.bulkOpen = false;
+      state.pendingBulkRemove = false;
+      syncBulkActions();
+    }
     return;
   }
   var action = btn.getAttribute('data-action');
   var id = btn.getAttribute('data-id');
+
+  if (action === 'bulk-more') {
+    state.bulkOpen = !state.bulkOpen;
+    state.pendingBulkRemove = false;
+    state.moreId = null;
+    syncBulkActions();
+    return;
+  }
+
+  if (action === 'bulk-pause' || action === 'bulk-resume' || action === 'bulk-remove') {
+    runBulkAction(action);
+    return;
+  }
 
   if (action === 'period') {
     state.settings.period = cleanPeriod(btn.getAttribute('data-period'));
@@ -478,6 +577,11 @@ export function init() {
         else delete state.selected[id];
       }
       target.indeterminate = false;
+      if (!on) {
+        state.bulkOpen = false;
+        state.pendingBulkRemove = false;
+      }
+      syncBulkActions();
       return;
     }
     var rowId = target.getAttribute('data-id');
@@ -498,6 +602,14 @@ export function init() {
       renderRows();
       var editAgain = $('monitor-' + editId);
       if (editAgain) editAgain.focus();
+      return;
+    }
+    if (state.bulkOpen) {
+      state.bulkOpen = false;
+      state.pendingBulkRemove = false;
+      syncBulkActions();
+      var bulkBtn = $('bulk-more');
+      if (bulkBtn) bulkBtn.focus();
       return;
     }
     if (!state.pendingRemove && !state.moreId) return;

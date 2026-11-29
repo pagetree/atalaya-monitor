@@ -2,6 +2,45 @@
    The soft shadow matches the dashboard cards, so the row reads as an object.
    Green, amber, and red stay status only: the pip, the bars, a down or slow wash. */
 
+#view-monitors .section-head {
+  align-items: center;
+}
+
+.section-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.monitor-bulk-wrap {
+  position: relative;
+}
+
+.monitor-bulk-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid #141414;
+  border-radius: 8px;
+  background: #141414;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.monitor-bulk-btn:hover,
+.monitor-bulk-btn:focus-visible,
+.monitor-bulk-btn[aria-expanded="true"] {
+  background: #242424;
+  border-color: #242424;
+  color: #fff;
+}
+
+.monitor-bulk-menu {
+  right: 0;
+  left: auto;
+}
+
 .monitor-list {
   display: flex;
   flex-direction: column;
