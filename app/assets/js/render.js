@@ -530,15 +530,17 @@ export function renderLog() {
   for (i = 0; i < state.log.length; i += 1) {
     var entry = state.log[i];
     var logTone = sampleTone(entry);
-    var pip = logTone === 'up' ? 'pip-up' : logTone === 'down' ? 'pip-down' : logTone === 'slow' ? 'pip-slow' : 'pip-muted';
+    var rowTone = logTone === 'up' ? 'is-up' : logTone === 'down' ? 'is-down' : logTone === 'slow' ? 'is-slow' : 'is-wait';
+    var pill = logTone === 'up' ? 'pill-up' : logTone === 'down' ? 'pill-down' : logTone === 'slow' ? 'pill-slow' : 'pill-wait';
+    var word = logTone === 'up' ? 'Up' : logTone === 'down' ? 'Down' : logTone === 'slow' ? 'Slow' : (entry.state || 'Waiting');
     var href = parseUrl(entry.url);
     var name = href
       ? '<a class="name" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(entry.name) + '</a>'
       : '<span class="name">' + esc(entry.name) + '</span>';
-    html += '<tr class="' + (entry.state === 'down' ? 'is-down' : '') + '">';
+    html += '<tr class="log-row ' + rowTone + '">';
     html += '<td class="when" data-label="When">' + esc(stamp(entry.at)) + '</td>';
-    html += '<td data-label="Monitor">' + name + (entry.url ? '<span class="url">' + esc(entry.url) + '</span>' : '') + '</td>';
-    html += '<td class="status" data-label="Result"><span class="pip ' + pip + '" aria-hidden="true"></span>' + esc(toneWord(logTone) || entry.state) + '</td>';
+    html += '<td class="monitor" data-label="Monitor">' + name + (entry.url ? '<span class="url">' + esc(entry.url) + '</span>' : '') + '</td>';
+    html += '<td class="status" data-label="Result"><span class="pill ' + pill + '"><span class="dot" aria-hidden="true"></span>' + esc(word) + '</span></td>';
     html += '<td class="detail" data-label="Detail">' + esc(detailText(entry)) + '</td>';
     html += '</tr>';
   }

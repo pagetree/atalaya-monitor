@@ -154,4 +154,39 @@
   #clear-ask .plain {
     flex: 1 1 8rem;
   }
+
+  #view-log .sheet tr.log-row {
+    padding: 12px 14px 12px 16px;
+    border-bottom: 1px solid rgba(20, 20, 20, 0.08);
+  }
+
+  #view-log .sheet tr.log-row.is-up {
+    background: #f3faf5;
+    box-shadow: inset 3px 0 0 #0b7a32;
+  }
+
+  #view-log .sheet tr.log-row.is-slow {
+    background: #fffaf3;
+    box-shadow: inset 3px 0 0 #c2410c;
+  }
+
+  #view-log .sheet tr.log-row.is-down {
+    background: #fff7f7;
+    box-shadow: inset 3px 0 0 #c62828;
+  }
+
+  #view-log .sheet tr.log-row.is-wait {
+    background: #fafafa;
+    box-shadow: inset 3px 0 0 #9a9a9a;
+  }
+
+  #view-log .sheet tr.log-row td {
+    background: transparent;
+    box-shadow: none;
+    padding: 4px 0;
+  }
+
+  #view-log .sheet tr.log-row td.when {
+    white-space: normal;
+  }
 }

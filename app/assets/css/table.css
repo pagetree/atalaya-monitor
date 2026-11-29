@@ -151,3 +151,110 @@ td select {
   max-width: 100%;
   padding: 4px 6px;
 }
+
+.log-sheet {
+  width: 100%;
+  border: 1px solid #e6e6e8;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(20, 20, 20, 0.05);
+}
+
+#view-log .sheet th,
+#view-log .sheet td {
+  padding: 13px 18px;
+  border-bottom-color: rgba(20, 20, 20, 0.06);
+}
+
+#view-log .sheet th {
+  background: #f7f7f8;
+  font-size: 0.86rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+#view-log .sheet tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+#view-log .sheet .log-row td {
+  transition: background-color 120ms ease;
+}
+
+#view-log .sheet .log-row.is-up td {
+  background: #f3faf5;
+}
+
+#view-log .sheet .log-row.is-slow td {
+  background: #fffaf3;
+}
+
+#view-log .sheet .log-row.is-down td {
+  background: #fff7f7;
+}
+
+#view-log .sheet .log-row.is-wait td {
+  background: #fafafa;
+}
+
+#view-log .sheet .log-row.is-up td:first-child {
+  box-shadow: inset 3px 0 0 #0b7a32;
+}
+
+#view-log .sheet .log-row.is-slow td:first-child {
+  box-shadow: inset 3px 0 0 #c2410c;
+}
+
+#view-log .sheet .log-row.is-down td:first-child {
+  box-shadow: inset 3px 0 0 #c62828;
+}
+
+#view-log .sheet .log-row.is-wait td:first-child {
+  box-shadow: inset 3px 0 0 #9a9a9a;
+}
+
+#view-log .sheet .when {
+  width: 11.5rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #3d3d3d;
+  font-size: 0.95rem;
+}
+
+#view-log .sheet .name,
+#view-log .sheet .name:visited {
+  display: block;
+  color: #141414;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#view-log .sheet .name:hover {
+  text-decoration: underline;
+}
+
+#view-log .sheet .url {
+  display: block;
+  margin-top: 2px;
+  color: #595959;
+  font-size: 0.9rem;
+}
+
+#view-log .sheet .status {
+  width: 7.5rem;
+}
+
+#view-log .sheet .detail {
+  color: #3d3d3d;
+  font-variant-numeric: tabular-nums;
+}
+
+#view-log .sheet .pill-slow {
+  background: #fff1e6;
+  color: #9a3412;
+}
+
+#view-log .sheet .pill-slow .dot {
+  background: #c2410c;
+}
