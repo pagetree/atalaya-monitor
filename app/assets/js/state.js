@@ -23,6 +23,7 @@ export var state = {
   settings: { interval: 300000, period: 24 },
   statusPublic: null,
   monitorsLimit: 50,
+  pulse: null,
   boardReady: false,
   filter: '',
   incidentStatus: 'all',

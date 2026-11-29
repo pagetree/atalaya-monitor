@@ -278,6 +278,151 @@ function board_list(PDO $db, string $userId): array
         'log' => $log,
         'statusPublic' => board_status_public($db, $userId),
         'monitorsLimit' => board_monitors_limit($db, $userId),
+        'pulse' => board_pulse($db, $userId),
+    ];
+}
+
+function board_pulse(PDO $db, string $userId): array
+{
+    $bad = "(c.state = 'down' OR c.state = 'answered' OR (c.state = 'up' AND c.ms >= 2000))";
+
+    $totals = $db->prepare(
+        'SELECT
+            COUNT(*) FILTER (WHERE c.checked_at > NOW() - INTERVAL \'24 hours\')::int AS day_total,
+            COUNT(*) FILTER (WHERE c.checked_at > NOW() - INTERVAL \'24 hours\' AND c.state = \'down\')::int AS day_down,
+            COUNT(*)::int AS month_total,
+            COUNT(*) FILTER (WHERE c.state = \'down\')::int AS month_down,
+            (EXTRACT(EPOCH FROM MIN(c.checked_at)) * 1000)::bigint AS first_ms,
+            (EXTRACT(EPOCH FROM MAX(c.checked_at) FILTER (WHERE ' . $bad . ')) * 1000)::bigint AS last_bad_ms
+         FROM check_results c
+         INNER JOIN monitors m ON m.id = c.monitor_id
+         WHERE m.user_id = :user_id
+           AND c.checked_at > NOW() - INTERVAL \'30 days\''
+    );
+    $totals->execute(['user_id' => $userId]);
+    $row = $totals->fetch() ?: [];
+
+    $span = $db->prepare(
+        'SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (NOW() - first_at))), 0) AS seconds
+         FROM (
+            SELECT MIN(c.checked_at) AS first_at
+            FROM check_results c
+            INNER JOIN monitors m ON m.id = c.monitor_id
+            WHERE m.user_id = :user_id
+              AND c.checked_at > NOW() - INTERVAL \'30 days\'
+            GROUP BY c.monitor_id
+         ) spans'
+    );
+    $span->execute(['user_id' => $userId]);
+    $seconds = (float) $span->fetchColumn();
+
+    $dayIncidents = $db->prepare(
+        'SELECT COUNT(*)::int
+         FROM (
+            SELECT
+                c.checked_at,
+                ' . $bad . ' AS bad,
+                LAG(' . $bad . ') OVER (PARTITION BY c.monitor_id ORDER BY c.checked_at) AS prev_bad
+            FROM check_results c
+            INNER JOIN monitors m ON m.id = c.monitor_id
+            WHERE m.user_id = :user_id
+              AND c.checked_at > NOW() - INTERVAL \'26 hours\'
+         ) s
+         WHERE s.bad
+           AND s.prev_bad IS DISTINCT FROM TRUE
+           AND s.checked_at > NOW() - INTERVAL \'24 hours\''
+    );
+    $dayIncidents->execute(['user_id' => $userId]);
+    $dayIncidentCount = (int) $dayIncidents->fetchColumn();
+
+    $incidentDaysStmt = $db->prepare(
+        'SELECT
+            (EXTRACT(EPOCH FROM days.day) * 1000)::bigint AS at_ms,
+            days.incidents,
+            (days.day = date_trunc(\'day\', NOW())) AS is_today
+         FROM (
+            SELECT date_trunc(\'day\', s.checked_at) AS day, COUNT(*)::int AS incidents
+            FROM (
+                SELECT
+                    c.checked_at,
+                    ' . $bad . ' AS bad,
+                    LAG(' . $bad . ') OVER (PARTITION BY c.monitor_id ORDER BY c.checked_at) AS prev_bad
+                FROM check_results c
+                INNER JOIN monitors m ON m.id = c.monitor_id
+                WHERE m.user_id = :user_id
+                  AND c.checked_at > NOW() - INTERVAL \'31 days\'
+            ) s
+            WHERE s.bad
+              AND s.prev_bad IS DISTINCT FROM TRUE
+              AND s.checked_at > NOW() - INTERVAL \'30 days\'
+            GROUP BY 1
+         ) days
+         ORDER BY days.day'
+    );
+    $incidentDaysStmt->execute(['user_id' => $userId]);
+    $incidentDays = [];
+    $monthIncidents = 0;
+    $openedToday = 0;
+    foreach ($incidentDaysStmt->fetchAll() as $day) {
+        $count = (int) $day['incidents'];
+        $monthIncidents += $count;
+        if (board_flag($day['is_today'])) {
+            $openedToday += $count;
+        }
+        $incidentDays[] = [
+            'at' => (int) $day['at_ms'],
+            'incidents' => $count,
+        ];
+    }
+
+    $uptimeDaysStmt = $db->prepare(
+        'SELECT
+            (EXTRACT(EPOCH FROM days.day) * 1000)::bigint AS at_ms,
+            days.total,
+            days.down
+         FROM (
+            SELECT
+                date_trunc(\'day\', c.checked_at) AS day,
+                COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE c.state = \'down\')::int AS down
+            FROM check_results c
+            INNER JOIN monitors m ON m.id = c.monitor_id
+            WHERE m.user_id = :user_id
+              AND c.checked_at > NOW() - INTERVAL \'14 days\'
+            GROUP BY 1
+         ) days
+         ORDER BY days.day'
+    );
+    $uptimeDaysStmt->execute(['user_id' => $userId]);
+    $uptimeDays = [];
+    foreach ($uptimeDaysStmt->fetchAll() as $day) {
+        $uptimeDays[] = [
+            'at' => (int) $day['at_ms'],
+            'total' => (int) $day['total'],
+            'down' => (int) $day['down'],
+        ];
+    }
+
+    $monthTotal = (int) ($row['month_total'] ?? 0);
+    $mtbf = null;
+    if ($seconds > 0) {
+        $hours = $seconds / 3600;
+        $mtbf = round($monthIncidents > 0 ? $hours / $monthIncidents : $hours, 2);
+    }
+
+    return [
+        'dayTotal' => (int) ($row['day_total'] ?? 0),
+        'dayDown' => (int) ($row['day_down'] ?? 0),
+        'dayIncidents' => $dayIncidentCount,
+        'monthTotal' => $monthTotal,
+        'monthDown' => (int) ($row['month_down'] ?? 0),
+        'monthIncidents' => $monthIncidents,
+        'openedToday' => $openedToday,
+        'lastDownMs' => isset($row['last_bad_ms']) && $row['last_bad_ms'] !== null ? (int) $row['last_bad_ms'] : null,
+        'firstCheckMs' => isset($row['first_ms']) && $row['first_ms'] !== null ? (int) $row['first_ms'] : null,
+        'mtbfHours' => $mtbf,
+        'uptimeDays' => $uptimeDays,
+        'incidentDays' => $incidentDays,
     ];
 }
 

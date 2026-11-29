@@ -77,7 +77,51 @@ function applyBoard(data) {
   state.statusPublic = !!(data && data.statusPublic);
   var limit = Number(data && data.monitorsLimit);
   state.monitorsLimit = isFinite(limit) && limit > 0 ? Math.floor(limit) : 50;
+  state.pulse = normalizePulse(data && data.pulse);
   state.boardReady = true;
+}
+
+function normalizePulse(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  function num(value) {
+    var n = Number(value);
+    return isFinite(n) ? n : 0;
+  }
+  function series(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    var i;
+    for (i = 0; i < list.length; i += 1) {
+      var row = list[i];
+      if (!row) continue;
+      var at = Number(row.at);
+      if (!isFinite(at)) continue;
+      out.push({
+        at: at,
+        total: num(row.total),
+        down: num(row.down),
+        incidents: num(row.incidents)
+      });
+    }
+    return out;
+  }
+  var mtbf = Number(raw.mtbfHours);
+  var lastDown = raw.lastDownMs == null ? null : num(raw.lastDownMs);
+  var firstCheck = raw.firstCheckMs == null ? null : num(raw.firstCheckMs);
+  return {
+    dayTotal: num(raw.dayTotal),
+    dayDown: num(raw.dayDown),
+    dayIncidents: num(raw.dayIncidents),
+    monthTotal: num(raw.monthTotal),
+    monthDown: num(raw.monthDown),
+    monthIncidents: num(raw.monthIncidents),
+    openedToday: num(raw.openedToday),
+    lastDownMs: lastDown > 0 ? lastDown : null,
+    firstCheckMs: firstCheck > 0 ? firstCheck : null,
+    mtbfHours: isFinite(mtbf) ? mtbf : null,
+    uptimeDays: series(raw.uptimeDays),
+    incidentDays: series(raw.incidentDays)
+  };
 }
 
 export function loadBoard() {

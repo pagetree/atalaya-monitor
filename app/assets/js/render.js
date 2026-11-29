@@ -184,6 +184,318 @@ function pillFor(monitor) {
   return { tone: 'wait', word: 'Waiting' };
 }
 
+function liveCounts() {
+  var down = 0;
+  var up = 0;
+  var slow = 0;
+  var paused = 0;
+  var waiting = 0;
+  var i;
+  for (i = 0; i < state.monitors.length; i += 1) {
+    var monitor = state.monitors[i];
+    if (monitor.paused) {
+      paused += 1;
+      continue;
+    }
+    if (!monitor.last) {
+      waiting += 1;
+      continue;
+    }
+    var tone = sampleTone(monitor.last);
+    if (tone === 'down') down += 1;
+    else if (tone === 'slow') slow += 1;
+    else if (tone === 'up') up += 1;
+    else waiting += 1;
+  }
+  return { down: down, up: up, slow: slow, paused: paused, waiting: waiting };
+}
+
+function monitorLimit() {
+  var limit = Number(state.monitorsLimit);
+  if (!isFinite(limit) || limit <= 0) limit = 50;
+  return Math.floor(limit);
+}
+
+function finePct(total, down) {
+  if (!total) return null;
+  var pct = ((total - down) / total) * 100;
+  if (pct < 0) pct = 0;
+  if (pct > 100) pct = 100;
+  return Math.round(pct * 1000) / 1000;
+}
+
+function finePctText(pct) {
+  if (pct == null) return 'No checks';
+  if (pct >= 100) return '100%';
+  var text = pct.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  return text + '%';
+}
+
+function pctTone(pct) {
+  if (pct == null) return '';
+  if (pct >= 99) return 'is-up';
+  if (pct >= 95) return 'is-slow';
+  return 'is-down';
+}
+
+function mtbfText(hours) {
+  if (hours == null || !isFinite(hours)) return 'No data';
+  if (hours >= 240) return (hours / 24).toFixed(2) + 'd';
+  return hours.toFixed(2) + 'h';
+}
+
+function clearPhrase(ms) {
+  var totalMin = Math.floor(ms / 60000);
+  if (totalMin < 1) return '0m';
+  var days = Math.floor(totalMin / 1440);
+  var hours = Math.floor((totalMin % 1440) / 60);
+  var mins = totalMin % 60;
+  if (days) return days + 'd, ' + hours + 'h';
+  if (hours) return hours + 'h, ' + mins + 'm';
+  return mins + 'm';
+}
+
+function dayKey(ms) {
+  var d = new Date(ms);
+  return d.getFullYear() + ':' + d.getMonth() + ':' + d.getDate();
+}
+
+function daySlots(count) {
+  var end = new Date();
+  end.setHours(0, 0, 0, 0);
+  var slots = [];
+  var i;
+  for (i = count - 1; i >= 0; i -= 1) slots.push(end.getTime() - (i * 86400000));
+  return slots;
+}
+
+function rowsByDay(rows) {
+  var map = {};
+  var i;
+  for (i = 0; i < rows.length; i += 1) map[dayKey(rows[i].at)] = rows[i];
+  return map;
+}
+
+function chevron(direction) {
+  if (direction === 'wait') {
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8h7"/></svg>';
+  }
+  var path = direction === 'up' ? 'M4.5 9.5 L8 6 L11.5 9.5' : 'M4.5 6.5 L8 10 L11.5 6.5';
+  return '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="' + path + '"/></svg>';
+}
+
+function statusCard(counts) {
+  var answering = counts.up + counts.slow;
+  var orb = 'wait';
+  var icon = 'down';
+  var word = 'Waiting for the first check';
+  if (!state.monitors.length) word = 'No monitors yet';
+  if (counts.down) {
+    orb = 'down';
+    icon = 'down';
+    word = counts.down === 1 ? '1 monitor is down' : counts.down + ' monitors are down';
+  } else if (counts.slow) {
+    orb = 'slow';
+    icon = 'down';
+    word = counts.slow === 1 ? '1 monitor is slow' : counts.slow + ' monitors are slow';
+  } else if (answering) {
+    orb = 'up';
+    icon = 'up';
+    word = 'Every live monitor is up';
+  } else if (counts.paused && !counts.waiting) {
+    icon = 'wait';
+    word = 'Every monitor is paused';
+  } else {
+    icon = 'wait';
+  }
+  var cells = [
+    { n: counts.down, label: 'Down', tone: counts.down ? ' is-down' : '' },
+    { n: answering, label: 'Up', tone: answering && !counts.down ? ' is-up' : '' },
+    { n: counts.paused, label: 'Paused', tone: '' }
+  ];
+  if (counts.waiting) cells.push({ n: counts.waiting, label: 'Waiting', tone: '' });
+  var html = '<h3>Current status</h3>';
+  html += '<div class="kpi-orb is-' + orb + '" role="img" aria-label="' + esc(word) + '">' + chevron(icon) + '</div>';
+  html += '<div class="kpi-counts' + (cells.length > 3 ? ' is-wide' : '') + '">';
+  var i;
+  for (i = 0; i < cells.length; i += 1) {
+    html += '<p class="kpi-count' + cells[i].tone + '"><b>' + cells[i].n + '</b><span>' + cells[i].label + '</span></p>';
+  }
+  html += '</div>';
+  var limit = monitorLimit();
+  var noun = limit === 1 ? 'monitor' : 'monitors';
+  html += '<p class="kpi-using">Using ' + state.monitors.length + ' of ' + limit + ' ' + noun + '.</p>';
+  html += '<a class="kpi-more" href="#add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Get more monitors</a>';
+  return html;
+}
+
+function metricCell(value, label, tone) {
+  return '<p class="kpi-metric"><b class="' + tone + '">' + esc(value) + '</b><span>' + esc(label) + '</span></p>';
+}
+
+function dayCard(counts) {
+  var pulse = state.pulse;
+  var pct = pulse ? finePct(pulse.dayTotal, pulse.dayDown) : null;
+  var clearFrom = null;
+  if (counts.down || counts.slow) clearFrom = 0;
+  else if (pulse && pulse.lastDownMs) clearFrom = Math.max(0, Date.now() - pulse.lastDownMs);
+  else if (pulse && pulse.firstCheckMs) clearFrom = Math.max(0, Date.now() - pulse.firstCheckMs);
+  var clear = clearFrom == null ? 'No checks' : clearPhrase(clearFrom);
+  var incidents = pulse ? String(pulse.dayIncidents) : '0';
+  var html = '<h3>Last 24 hours</h3><div class="kpi-metrics">';
+  html += metricCell(finePctText(pct), 'Overall uptime', pctTone(pct));
+  html += metricCell(pulse ? mtbfText(pulse.mtbfHours) : 'No data', 'MTBF', '');
+  html += metricCell(clear, 'Without incident', '');
+  html += metricCell(incidents, 'Incidents', pulse && pulse.dayIncidents ? 'is-down' : '');
+  html += '</div>';
+  return html;
+}
+
+function sparkSvg(values, tone) {
+  var known = [];
+  var i;
+  for (i = 0; i < values.length; i += 1) {
+    if (values[i] != null) known.push(values[i]);
+  }
+  if (!known.length) return '';
+  var min = known[0];
+  var max = known[0];
+  for (i = 1; i < known.length; i += 1) {
+    if (known[i] < min) min = known[i];
+    if (known[i] > max) max = known[i];
+  }
+  if (max - min < 0.4) {
+    min = Math.max(0, max - 0.4);
+    max = Math.min(100, min + 0.4);
+  }
+  var w = 200;
+  var h = 52;
+  var coords = [];
+  for (i = 0; i < values.length; i += 1) {
+    if (values[i] == null) continue;
+    var x = values.length === 1 ? w / 2 : (i / (values.length - 1)) * w;
+    var y = 4 + (1 - ((values[i] - min) / (max - min))) * (h - 10);
+    coords.push(x.toFixed(1) + ',' + y.toFixed(1));
+  }
+  var stroke = tone === 'is-down' ? '#c62828' : tone === 'is-slow' ? '#c2410c' : '#0b5d24';
+  var line = coords.join(' ');
+  var area = '0,' + h + ' ' + line + ' ' + w + ',' + h;
+  return '<svg class="kpi-chart" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true"><polygon points="' + area + '" fill="' + stroke + '" opacity="0.12"/><polyline points="' + line + '" fill="none" stroke="' + stroke + '" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+
+function barsSvg(values) {
+  var max = 1;
+  var i;
+  for (i = 0; i < values.length; i += 1) {
+    if (values[i] > max) max = values[i];
+  }
+  var html = '<svg class="kpi-chart kpi-bars" viewBox="0 0 200 52" aria-hidden="true"><line x1="0" y1="48" x2="200" y2="48" stroke="#ececec" stroke-width="1"/>';
+  var slot = 200 / values.length;
+  for (i = 0; i < values.length; i += 1) {
+    var bar = values[i] ? Math.max(8, (values[i] / max) * 34) : 4;
+    var x = (i * slot) + ((slot - 14) / 2);
+    var fill = values[i] ? '#c62828' : '#e6e6e8';
+    html += '<rect x="' + x.toFixed(1) + '" y="' + (48 - bar).toFixed(1) + '" width="14" height="' + bar.toFixed(1) + '" rx="2" fill="' + fill + '"/>';
+  }
+  html += '</svg>';
+  return html;
+}
+
+function weekDelta(days) {
+  function sum(list) {
+    var total = 0;
+    var down = 0;
+    var i;
+    for (i = 0; i < list.length; i += 1) {
+      if (!list[i]) continue;
+      total += list[i].total;
+      down += list[i].down;
+    }
+    return total ? finePct(total, down) : null;
+  }
+  var older = sum(days.slice(0, 7));
+  var newer = sum(days.slice(7));
+  if (older == null || newer == null) return null;
+  return Math.round((newer - older) * 10) / 10;
+}
+
+function uptimeCard() {
+  var pulse = state.pulse;
+  var pct = pulse ? finePct(pulse.monthTotal, pulse.monthDown) : null;
+  var tone = pctTone(pct);
+  var slots = daySlots(14);
+  var map = rowsByDay(pulse && pulse.uptimeDays ? pulse.uptimeDays : []);
+  var days = [];
+  var line = [];
+  var i;
+  for (i = 0; i < slots.length; i += 1) {
+    var row = map[dayKey(slots[i])] || null;
+    days.push(row);
+    line.push(row && row.total ? finePct(row.total, row.down) : null);
+  }
+  var delta = weekDelta(days);
+  var note = 'Across the last 30 days';
+  var noteTone = '';
+  if (delta != null) {
+    var shown = Math.abs(delta);
+    var points = (shown % 1 === 0 ? String(shown) : shown.toFixed(1)) + (shown === 1 ? ' point ' : ' points ');
+    if (delta > 0) {
+      note = points + 'higher than the previous week';
+      noteTone = ' good';
+    } else if (delta < 0) {
+      note = points + 'lower than the previous week';
+      noteTone = ' watch';
+    } else {
+      note = 'Level with the previous week';
+      noteTone = ' good';
+    }
+  }
+  var checks = pulse && pulse.monthTotal ? pulse.monthTotal.toLocaleString('en-US') + ' checks' : 'No checks yet';
+  var valueClass = pct == null ? ' is-empty' : (tone ? ' ' + tone : '');
+  var html = '<h3>Uptime</h3>';
+  html += '<p class="kpi-figure"><span class="kpi-value' + valueClass + '">' + esc(finePctText(pct)) + '</span></p>';
+  html += '<p class="kpi-delta' + noteTone + '">' + esc(note) + '</p>';
+  html += sparkSvg(line, tone);
+  html += '<p class="kpi-foot">' + esc(checks) + '</p>';
+  return html;
+}
+
+function incidentCard(counts) {
+  var pulse = state.pulse;
+  var open = counts.down + counts.slow;
+  var today = pulse ? pulse.openedToday : 0;
+  var todayText = today === 0 ? 'None started today' : (today === 1 ? '1 started today' : today + ' started today');
+  var slots = daySlots(7);
+  var map = rowsByDay(pulse && pulse.incidentDays ? pulse.incidentDays : []);
+  var bars = [];
+  var i;
+  for (i = 0; i < slots.length; i += 1) {
+    var row = map[dayKey(slots[i])];
+    bars.push(row ? row.incidents : 0);
+  }
+  var month = pulse ? pulse.monthIncidents : 0;
+  var monthText = month === 1 ? '1 in the last 30 days' : month + ' in the last 30 days';
+  var html = '<h3>Incidents</h3>';
+  html += '<p class="kpi-figure"><span class="kpi-value' + (open ? ' is-down' : '') + '">' + open + '</span><span class="kpi-unit">open</span></p>';
+  html += '<p class="kpi-delta' + (today ? ' watch' : ' good') + '">' + esc(todayText) + '</p>';
+  html += barsSvg(bars);
+  html += '<p class="kpi-foot"><a href="#incidents">' + esc(monthText) + '</a></p>';
+  return html;
+}
+
+function renderKpis() {
+  var status = $('kpi-status');
+  var day = $('kpi-day');
+  var uptime = $('kpi-uptime');
+  var incidents = $('kpi-incidents');
+  if (!status || !day || !uptime || !incidents) return;
+  var counts = liveCounts();
+  status.innerHTML = statusCard(counts);
+  day.innerHTML = dayCard(counts);
+  uptime.innerHTML = uptimeCard();
+  incidents.innerHTML = incidentCard(counts);
+}
+
 export function renderSummary() {
   if (els.logStatus) els.logStatus.hidden = true;
   var limit = Number(state.monitorsLimit);
@@ -1324,6 +1636,7 @@ export function renderDetail() {
 }
 
 export function render() {
+  renderKpis();
   renderSummary();
   renderRows();
   renderRecent();
