@@ -189,4 +189,17 @@
   #view-log .sheet tr.log-row td.when {
     white-space: normal;
   }
+
+  .log-pager {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .log-pager-actions {
+    margin-left: 0;
+  }
+
+  .log-pager-actions button {
+    flex: 1;
+  }
 }

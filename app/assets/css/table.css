@@ -258,3 +258,31 @@ td select {
 #view-log .sheet .pill-slow .dot {
   background: #c2410c;
 }
+
+.log-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 16px 0 0;
+}
+
+.log-pager-meta {
+  margin: 0;
+  color: #3d3d3d;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-pager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.log-pager-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

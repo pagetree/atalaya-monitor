@@ -520,31 +520,119 @@ export function renderStatus() {
   els.statusList.innerHTML = html;
 }
 
-export function renderLog() {
-  if (!state.log.length) {
-    els.logRows.innerHTML = '<tr class="is-empty"><td colspan="4"><span class="empty">' + ico('empty') + 'No checks yet. They show up here after the first check finishes.</span></td></tr>';
+function syncLogMonitorFilter(entries) {
+  var select = $('log-monitor');
+  if (!select) return;
+  var seen = {};
+  var options = [{ id: 'all', name: 'All monitors' }];
+  var i;
+  for (i = 0; i < entries.length; i += 1) {
+    var entry = entries[i];
+    var key = entry.url || entry.name;
+    if (!key || seen[key]) continue;
+    seen[key] = 1;
+    options.push({ id: key, name: entry.name || key });
+  }
+  options.sort(function (a, b) {
+    if (a.id === 'all') return -1;
+    if (b.id === 'all') return 1;
+    return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+  });
+  var current = state.logMonitor || 'all';
+  var html = '';
+  var stillThere = false;
+  for (i = 0; i < options.length; i += 1) {
+    if (options[i].id === current) stillThere = true;
+    html += '<option value="' + esc(options[i].id) + '"' + (options[i].id === current ? ' selected' : '') + '>' + esc(options[i].name) + '</option>';
+  }
+  select.innerHTML = html;
+  if (!stillThere) {
+    state.logMonitor = 'all';
+    select.value = 'all';
+  }
+}
+
+function syncLogPager(total, page, pageSize) {
+  var pager = $('log-pager');
+  var meta = $('log-pager-meta');
+  var prev = $('log-prev');
+  var next = $('log-next');
+  if (!pager || !meta || !prev || !next) return;
+  if (!total) {
+    pager.hidden = true;
     return;
   }
-  var html = '';
+  var pages = Math.max(1, Math.ceil(total / pageSize));
+  if (page > pages) page = pages;
+  if (page < 1) page = 1;
+  state.logPage = page;
+  var from = (page - 1) * pageSize + 1;
+  var to = Math.min(page * pageSize, total);
+  meta.textContent = from + '–' + to + ' of ' + total;
+  prev.disabled = page <= 1;
+  next.disabled = page >= pages;
+  pager.hidden = false;
+}
+
+export function renderLog() {
+  if (!els.logRows) return;
+  var resultSelect = $('log-result');
+  if (resultSelect && resultSelect.value !== state.logResult) {
+    resultSelect.value = state.logResult || 'all';
+  }
+  syncLogMonitorFilter(state.log);
+  if (!state.log.length) {
+    els.logRows.innerHTML = '<tr class="is-empty"><td colspan="4"><span class="empty">' + ico('empty') + 'No checks yet. They show up here after the first check finishes.</span></td></tr>';
+    syncLogPager(0, 1, state.logPageSize || 25);
+    return;
+  }
+  var resultFilter = state.logResult || 'all';
+  var monitorFilter = state.logMonitor || 'all';
+  var filtered = [];
   var i;
   for (i = 0; i < state.log.length; i += 1) {
     var entry = state.log[i];
     var logTone = sampleTone(entry);
-    var rowTone = logTone === 'up' ? 'is-up' : logTone === 'down' ? 'is-down' : logTone === 'slow' ? 'is-slow' : 'is-wait';
-    var pill = logTone === 'up' ? 'pill-up' : logTone === 'down' ? 'pill-down' : logTone === 'slow' ? 'pill-slow' : 'pill-wait';
-    var word = logTone === 'up' ? 'Up' : logTone === 'down' ? 'Down' : logTone === 'slow' ? 'Slow' : (entry.state || 'Waiting');
-    var href = parseUrl(entry.url);
+    if (resultFilter !== 'all' && logTone !== resultFilter) continue;
+    if (monitorFilter !== 'all') {
+      var key = entry.url || entry.name;
+      if (key !== monitorFilter) continue;
+    }
+    filtered.push(entry);
+  }
+  var pageSize = state.logPageSize || 25;
+  var pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  var page = state.logPage || 1;
+  if (page > pages) page = pages;
+  if (page < 1) page = 1;
+  state.logPage = page;
+  var start = (page - 1) * pageSize;
+  var slice = filtered.slice(start, start + pageSize);
+  if (!filtered.length) {
+    els.logRows.innerHTML = '<tr class="is-empty"><td colspan="4"><span class="empty">' + ico('empty') + 'No checks match these filters.</span></td></tr>';
+    syncLogPager(0, 1, pageSize);
+    return;
+  }
+  var html = '';
+  for (i = 0; i < slice.length; i += 1) {
+    var row = slice[i];
+    var tone = sampleTone(row);
+    var rowTone = tone === 'up' ? 'is-up' : tone === 'down' ? 'is-down' : tone === 'slow' ? 'is-slow' : 'is-wait';
+    var pill = tone === 'up' ? 'pill-up' : tone === 'down' ? 'pill-down' : tone === 'slow' ? 'pill-slow' : 'pill-wait';
+    var word = tone === 'up' ? 'Up' : tone === 'down' ? 'Down' : tone === 'slow' ? 'Slow' : (row.state || 'Waiting');
+    var href = parseUrl(row.url);
     var name = href
-      ? '<a class="name" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(entry.name) + '</a>'
-      : '<span class="name">' + esc(entry.name) + '</span>';
+      ? '<a class="name" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(row.name) + '</a>'
+      : '<span class="name">' + esc(row.name) + '</span>';
     html += '<tr class="log-row ' + rowTone + '">';
-    html += '<td class="when" data-label="When">' + esc(stamp(entry.at)) + '</td>';
-    html += '<td class="monitor" data-label="Monitor">' + name + (entry.url ? '<span class="url">' + esc(entry.url) + '</span>' : '') + '</td>';
+    html += '<td class="when" data-label="When">' + esc(stamp(row.at)) + '</td>';
+    html += '<td class="monitor" data-label="Monitor">' + name + (row.url ? '<span class="url">' + esc(row.url) + '</span>' : '') + '</td>';
     html += '<td class="status" data-label="Result"><span class="pill ' + pill + '"><span class="dot" aria-hidden="true"></span>' + esc(word) + '</span></td>';
-    html += '<td class="detail" data-label="Detail">' + esc(detailText(entry)) + '</td>';
+    html += '<td class="detail" data-label="Detail">' + esc(detailText(row)) + '</td>';
     html += '</tr>';
   }
   els.logRows.innerHTML = html;
+  syncLogPager(filtered.length, page, pageSize);
 }
 
 function statusWord(m) {

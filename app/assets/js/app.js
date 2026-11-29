@@ -157,6 +157,20 @@ function onClick(event) {
     return;
   }
 
+  if (action === 'log-prev') {
+    if (state.logPage > 1) {
+      state.logPage -= 1;
+      render();
+    }
+    return;
+  }
+
+  if (action === 'log-next') {
+    state.logPage += 1;
+    render();
+    return;
+  }
+
   if (action === 'edit') {
     state.editId = id;
     state.moreId = null;
@@ -586,6 +600,18 @@ export function init() {
     }
     if (target && target.id === 'incident-monitor') {
       state.incidentMonitor = target.value || 'all';
+      render();
+      return;
+    }
+    if (target && target.id === 'log-result') {
+      state.logResult = target.value || 'all';
+      state.logPage = 1;
+      render();
+      return;
+    }
+    if (target && target.id === 'log-monitor') {
+      state.logMonitor = target.value || 'all';
+      state.logPage = 1;
       render();
       return;
     }
