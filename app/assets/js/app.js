@@ -293,11 +293,20 @@ function syncIntervalUi(fromSlider) {
   if (!els.form || !els.form.interval) return;
   var slider = $('interval-slider');
   var value = cleanInterval(Number(els.form.interval.value));
+  var stop;
+  var pct;
   if (slider && fromSlider) {
     value = intervalFromStop(slider.value);
     els.form.interval.value = String(value);
+    stop = Number(slider.value);
   } else if (slider) {
-    slider.value = String(stopFromInterval(value));
+    stop = stopFromInterval(value);
+    slider.value = String(stop);
+  }
+  if (slider) {
+    if (!isFinite(stop)) stop = stopFromInterval(value);
+    pct = Math.max(0, Math.min(100, (stop / (INTERVAL_STOPS.length - 1)) * 100));
+    slider.style.setProperty('--track-fill', pct + '%');
   }
   var now = $('interval-now');
   if (now) now.textContent = intervalText(value);
