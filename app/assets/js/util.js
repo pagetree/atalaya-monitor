@@ -148,6 +148,20 @@ export function clock(ts) {
   return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 }
 
+export function activityStamp(ts) {
+  var d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  var offset = -d.getTimezoneOffset();
+  var sign = offset >= 0 ? '+' : '-';
+  var abs = Math.abs(offset);
+  var hours = Math.floor(abs / 60);
+  var mins = abs % 60;
+  var zone = 'GMT' + sign + hours + (mins ? ':' + pad(mins) : '');
+  return months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + ' ' + zone;
+}
+
 export function stamp(ts) {
   var d = new Date(ts);
   var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

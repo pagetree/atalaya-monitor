@@ -44,6 +44,8 @@ try {
         board_out(['ok' => true]);
     } elseif ($action === 'status-public') {
         board_set_status_public($db, $user['id'], $body);
+    } elseif ($action === 'activity') {
+        board_activity($db, $user['id'], $body);
     } else {
         board_out(['ok' => false, 'error' => 'That request is not supported.'], 400);
     }
@@ -929,6 +931,252 @@ function board_clip(string $value, int $max): string
         return mb_substr($value, 0, $max);
     }
     return $value;
+}
+
+function board_activity(PDO $db, string $userId, array $body): never
+{
+    $id = board_id($body);
+    board_owned($db, $userId, $id);
+    $started = (int) ($body['started'] ?? 0);
+    if ($started < 1) {
+        board_out(['ok' => false, 'error' => 'That incident could not be read.'], 400);
+    }
+    $resolved = null;
+    if (array_key_exists('resolved', $body) && $body['resolved'] !== null && $body['resolved'] !== '') {
+        $resolved = (int) $body['resolved'];
+        if ($resolved < $started) {
+            $resolved = $started;
+        }
+    }
+
+    $farmed = board_activity_farmed($db, $userId, $id, $started, $resolved);
+    $synth = board_activity_from_checks($db, $userId, $id, $started, $resolved);
+    $items = board_activity_merge($farmed, $synth);
+    board_out(['ok' => true, 'activity' => $items]);
+}
+
+function board_has_activity(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'incident_activity'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
+function board_activity_farmed(PDO $db, string $userId, string $id, int $started, ?int $resolved): array
+{
+    if (!board_has_activity($db)) {
+        return [];
+    }
+    $sql = 'SELECT a.kind, a.title, a.status, a.region,
+            (EXTRACT(EPOCH FROM a.created_at) * 1000)::bigint AS at_ms
+         FROM incident_activity a
+         INNER JOIN monitors m ON m.id = a.monitor_id
+         WHERE a.monitor_id = :id
+           AND m.user_id = :user_id
+           AND a.created_at >= to_timestamp(:started / 1000.0)';
+    $params = ['id' => $id, 'user_id' => $userId, 'started' => $started];
+    if ($resolved !== null) {
+        $sql .= ' AND a.created_at <= to_timestamp(:resolved / 1000.0)';
+        $params['resolved'] = $resolved;
+    }
+    $sql .= ' ORDER BY a.created_at DESC LIMIT 120';
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    $out = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $title = trim((string) $row['title']);
+        if ($title === '') {
+            continue;
+        }
+        $out[] = [
+            'at' => (int) $row['at_ms'],
+            'title' => $title,
+            'status' => strtoupper(trim((string) $row['status'])),
+            'region' => (string) $row['region'],
+            'kind' => (string) $row['kind'],
+        ];
+    }
+    return $out;
+}
+
+function board_activity_from_checks(PDO $db, string $userId, string $id, int $started, ?int $resolved): array
+{
+    $sql = 'SELECT c.state, c.http_code, c.ms, c.note, c.region,
+            (EXTRACT(EPOCH FROM c.checked_at) * 1000)::bigint AS at_ms
+         FROM check_results c
+         INNER JOIN monitors m ON m.id = c.monitor_id
+         WHERE c.monitor_id = :id
+           AND m.user_id = :user_id
+           AND c.checked_at >= to_timestamp(:started / 1000.0)';
+    $params = ['id' => $id, 'user_id' => $userId, 'started' => $started];
+    if ($resolved !== null) {
+        $sql .= ' AND c.checked_at <= to_timestamp(:resolved / 1000.0)';
+        $params['resolved'] = $resolved;
+    }
+    $sql .= ' ORDER BY c.checked_at DESC LIMIT 400';
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    $rows = array_reverse($stmt->fetchAll());
+    if (!$rows) {
+        return [];
+    }
+
+    $before = $db->prepare(
+        'SELECT c.state, c.ms
+         FROM check_results c
+         INNER JOIN monitors m ON m.id = c.monitor_id
+         WHERE c.monitor_id = :id
+           AND m.user_id = :user_id
+           AND c.checked_at < to_timestamp(:at / 1000.0)
+         ORDER BY c.checked_at DESC
+         LIMIT 1'
+    );
+    $before->execute([
+        'id' => $id,
+        'user_id' => $userId,
+        'at' => (int) $rows[0]['at_ms'],
+    ]);
+    $prior = $before->fetch();
+    $open = $prior ? board_activity_bad($prior['state'], $prior['ms']) : false;
+    $out = [];
+    foreach ($rows as $row) {
+        $bad = board_activity_bad($row['state'], $row['ms']);
+        $kind = '';
+        if ($bad && !$open) {
+            $kind = 'detect';
+        } elseif ($bad && $open) {
+            $kind = 'confirm';
+        } elseif (!$bad && $open) {
+            $kind = 'recover';
+        }
+        if ($kind === '') {
+            continue;
+        }
+        $open = $kind !== 'recover';
+        $out[] = [
+            'at' => (int) $row['at_ms'],
+            'title' => board_activity_title($row, $kind),
+            'status' => '',
+            'region' => (string) $row['region'],
+            'kind' => $kind,
+        ];
+    }
+    return $out;
+}
+
+function board_activity_merge(array $farmed, array $synth): array
+{
+    $out = $farmed;
+    foreach ($synth as $row) {
+        $dup = false;
+        foreach ($farmed as $have) {
+            if (($have['kind'] ?? '') === 'email') {
+                continue;
+            }
+            if (($have['region'] ?? '') !== ($row['region'] ?? '')) {
+                continue;
+            }
+            if (abs((int) $have['at'] - (int) $row['at']) < 30000) {
+                $dup = true;
+                break;
+            }
+        }
+        if (!$dup) {
+            $out[] = $row;
+        }
+    }
+    usort($out, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
+    if (count($out) > 120) {
+        $out = array_slice($out, 0, 120);
+    }
+    $clean = [];
+    foreach ($out as $row) {
+        $clean[] = [
+            'at' => (int) $row['at'],
+            'title' => (string) $row['title'],
+            'status' => (string) $row['status'],
+        ];
+    }
+    return $clean;
+}
+
+function board_activity_bad(mixed $state, mixed $ms): bool
+{
+    $state = (string) $state;
+    if ($state === 'down' || $state === 'answered') {
+        return true;
+    }
+    return $state === 'up' && $ms !== null && (int) $ms >= 2000;
+}
+
+function board_activity_title(array $row, string $kind): string
+{
+    $places = [
+        'frankfurt' => 'Frankfurt, Germany',
+        'capetown' => 'Cape Town, South Africa',
+        'singapore' => 'Singapore',
+        'sydney' => 'Sydney, Australia',
+    ];
+    $region = (string) ($row['region'] ?? '');
+    $place = $places[$region] ?? ($region !== '' ? $region : 'an unknown region');
+    if ($kind === 'recover') {
+        return 'Up confirmed by ' . $place;
+    }
+    $verb = $kind === 'detect' ? 'detected' : 'confirmed';
+    return board_activity_reason($row) . ' ' . $verb . ' by ' . $place;
+}
+
+function board_activity_reason(array $row): string
+{
+    $state = (string) ($row['state'] ?? '');
+    $ms = $row['ms'] === null ? null : (int) $row['ms'];
+    if ($state === 'answered' || ($state === 'up' && $ms !== null && $ms >= 2000)) {
+        return 'Slow response';
+    }
+    $reasons = [
+        400 => 'Bad Request',
+        401 => 'Unauthorized',
+        403 => 'Forbidden',
+        404 => 'Not Found',
+        408 => 'Request Timeout',
+        409 => 'Conflict',
+        410 => 'Gone',
+        429 => 'Too Many Requests',
+        500 => 'Internal Server Error',
+        502 => 'Bad Gateway',
+        503 => 'Service Unavailable',
+        504 => 'Gateway Timeout',
+    ];
+    if ($row['http_code'] !== null) {
+        $code = (int) $row['http_code'];
+        if (isset($reasons[$code])) {
+            return $code . ' ' . $reasons[$code];
+        }
+        if ($code >= 100 && $code <= 599) {
+            return (string) $code;
+        }
+    }
+    $note = (string) ($row['note'] ?? '');
+    if ($note === 'timed out') {
+        return 'Request timed out';
+    }
+    if ($note === 'closed') {
+        return 'Port closed';
+    }
+    if ($note === 'phrase missing') {
+        return 'Keyword missing';
+    }
+    if ($note === 'excluded') {
+        return 'Excluded status';
+    }
+    if ($note === 'unexpected status') {
+        return 'Unexpected status';
+    }
+    return 'No response';
 }
 
 function board_flag(mixed $value): bool

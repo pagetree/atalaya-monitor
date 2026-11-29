@@ -107,6 +107,26 @@ export function loadBoard() {
   });
 }
 
+export function loadIncidentActivity(id, started, resolved) {
+  return fetch('actions/monitors.php', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ action: 'activity', id: id, started: started, resolved: resolved })
+  }).then(function (response) {
+    if (goToSignIn(response)) return new Promise(function () {});
+    return response.json().then(function (data) {
+      if (!data || typeof data !== 'object') return { ok: false, error: 'The activity log could not be loaded.' };
+      if (!response.ok) data.ok = false;
+      return data;
+    }, function () {
+      return { ok: false, error: 'The activity log could not be loaded.' };
+    });
+  }, function () {
+    return { ok: false, error: 'The activity log could not be loaded.' };
+  });
+}
+
 export function postMonitor(action, body) {
   return fetch('actions/monitors.php', {
     method: 'POST',

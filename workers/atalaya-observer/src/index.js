@@ -73,9 +73,18 @@ async function runTick(env) {
 
   const write = openDb(env);
   try {
+    const ids = [...new Set(rows.map((row) => row.monitor_id))];
+    const previousRows = await write`
+      SELECT DISTINCT ON (monitor_id)
+        monitor_id::text AS monitor_id, state, ms
+      FROM check_results
+      WHERE monitor_id::text IN ${write(ids)}
+      ORDER BY monitor_id, checked_at DESC
+    `;
     await write`
       INSERT INTO check_results ${write(rows, "monitor_id", "region", "state", "http_code", "ms", "note")}
     `;
+    await recordActivity(env, write, rows, previousRows);
   } catch (error) {
     console.error(error);
   } finally {
@@ -200,6 +209,7 @@ async function askRegion(env, origin, region, jobs) {
       http_code: cleanCode(item.code),
       ms: cleanMs(item.ms),
       note: String(item.note || "").slice(0, 120),
+      probe_ip: cleanIp(payload && payload.ip),
     });
   }
   return rows;
@@ -231,6 +241,208 @@ function cleanMs(value) {
   const ms = Number(value);
   if (!Number.isFinite(ms) || ms < 0) return null;
   return Math.min(120000, Math.round(ms));
+}
+
+const PLACES = {
+  frankfurt: "Frankfurt, Germany",
+  capetown: "Cape Town, South Africa",
+  singapore: "Singapore",
+  sydney: "Sydney, Australia",
+};
+
+const HTTP_REASON = {
+  400: "Bad Request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  408: "Request Timeout",
+  409: "Conflict",
+  410: "Gone",
+  429: "Too Many Requests",
+  500: "Internal Server Error",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+};
+
+async function recordActivity(env, write, rows, previousRows) {
+  try {
+    const ids = [...new Set(rows.map((row) => row.monitor_id))];
+    const people = await loadPeople(write, ids);
+    const open = new Map(previousRows.map((row) => [String(row.monitor_id), isBad(row)]));
+    const grouped = new Map();
+    for (const row of rows) {
+      const id = String(row.monitor_id);
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id).push(row);
+    }
+
+    const events = [];
+    const notices = [];
+    for (const [id, list] of grouped) {
+      let incidentOpen = open.get(id) === true;
+      for (const row of list) {
+        const bad = isBad(row);
+        let kind = "";
+        if (bad && !incidentOpen) kind = "detect";
+        else if (bad && incidentOpen) kind = "confirm";
+        else if (!bad && incidentOpen) kind = "recover";
+        if (!kind) continue;
+        incidentOpen = kind !== "recover";
+        const title = activityTitle(row, kind);
+        events.push({
+          monitor_id: id,
+          kind,
+          title,
+          status: "",
+          region: row.region,
+          probe_ip: row.probe_ip || "",
+        });
+        if (kind === "detect") notices.push({ id, title, person: people.get(id) });
+      }
+    }
+
+    if (events.length) {
+      await write`
+        INSERT INTO incident_activity ${write(events, "monitor_id", "kind", "title", "status", "region", "probe_ip")}
+      `;
+    }
+
+    const emails = [];
+    for (const notice of notices) {
+      const sent = await sendIncidentMail(env, notice);
+      if (!sent.attempted) continue;
+      emails.push({
+        monitor_id: notice.id,
+        kind: "email",
+        title: "Email sent to " + sent.name,
+        status: sent.ok ? "SUCCESS" : "FAILED",
+        region: "",
+        probe_ip: "",
+      });
+    }
+    if (emails.length) {
+      await write`
+        INSERT INTO incident_activity ${write(emails, "monitor_id", "kind", "title", "status", "region", "probe_ip")}
+      `;
+    }
+  } catch (error) {
+    if (missingActivity(error)) return;
+    console.error(error);
+  }
+}
+
+async function loadPeople(write, ids) {
+  try {
+    const list = await write`
+      SELECT m.id::text AS id, m.name, m.url, m.notify, u.email,
+        COALESCE(u.given_name, '') AS given_name,
+        COALESCE(u.family_name, '') AS family_name
+      FROM monitors m
+      INNER JOIN users u ON u.id = m.user_id
+      WHERE m.id::text IN ${write(ids)}
+    `;
+    return new Map(list.map((row) => [String(row.id), row]));
+  } catch (error) {
+    if (!error || error.code !== "42703") throw error;
+    const list = await write`
+      SELECT m.id::text AS id, m.name, m.url, m.notify, u.email,
+        '' AS given_name, '' AS family_name
+      FROM monitors m
+      INNER JOIN users u ON u.id = m.user_id
+      WHERE m.id::text IN ${write(ids)}
+    `;
+    return new Map(list.map((row) => [String(row.id), row]));
+  }
+}
+
+async function sendIncidentMail(env, notice) {
+  const person = notice.person;
+  const name = personName(person);
+  if (!person || String(person.notify || "email") !== "email" || !person.email || !name) {
+    return { attempted: false, ok: false, name };
+  }
+  if (!env.CF_ACCOUNT_ID || !env.CF_API_TOKEN || !env.CF_FROM_EMAIL) {
+    return { attempted: false, ok: false, name };
+  }
+  try {
+    const response = await fetch(
+      "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(env.CF_ACCOUNT_ID) + "/email/sending/send",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + env.CF_API_TOKEN,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          to: person.email,
+          from: env.CF_FROM_EMAIL,
+          subject: person.name + " is down",
+          text: person.name + " is down.\n" + person.url + "\n" + notice.title,
+        }),
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    const payload = await response.json().catch(() => null);
+    const ok = response.ok && payload && payload.success === true;
+    return { attempted: true, ok, name };
+  } catch (error) {
+    console.error(error);
+    return { attempted: true, ok: false, name };
+  }
+}
+
+function personName(person) {
+  if (!person) return "";
+  const name = [person.given_name, person.family_name].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
+  if (name) return name.slice(0, 120);
+  const email = String(person.email || "").trim();
+  const at = email.indexOf("@");
+  return (at > 0 ? email.slice(0, at) : email).slice(0, 120);
+}
+
+function isBad(row) {
+  if (!row) return false;
+  if (row.state === "down" || row.state === "answered") return true;
+  return row.state === "up" && row.ms != null && Number(row.ms) >= 2000;
+}
+
+function activityTitle(row, kind) {
+  const place = PLACES[row.region] || row.region || "an unknown region";
+  const tail = row.probe_ip ? ": " + row.probe_ip : "";
+  if (kind === "recover") return "Up confirmed by " + place + tail;
+  const verb = kind === "detect" ? "detected" : "confirmed";
+  return reasonText(row) + " " + verb + " by " + place + tail;
+}
+
+function reasonText(row) {
+  if (row.state === "answered" || (row.state === "up" && row.ms != null && Number(row.ms) >= 2000)) return "Slow response";
+  const code = Number(row.http_code);
+  if (HTTP_REASON[code]) return code + " " + HTTP_REASON[code];
+  if (Number.isInteger(code) && code >= 100 && code <= 599) return String(code);
+  if (row.note === "timed out") return "Request timed out";
+  if (row.note === "closed") return "Port closed";
+  if (row.note === "phrase missing") return "Keyword missing";
+  if (row.note === "excluded") return "Excluded status";
+  if (row.note === "unexpected status") return "Unexpected status";
+  return "No response";
+}
+
+function cleanIp(value) {
+  const ip = String(value || "").trim();
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+    const ok = ip.split(".").every((part) => Number(part) <= 255);
+    return ok ? ip : "";
+  }
+  if (ip.includes(":") && /^[0-9a-f:]+$/i.test(ip) && ip.length <= 64) return ip;
+  return "";
+}
+
+function missingActivity(error) {
+  if (!error) return false;
+  if (error.code === "42P01") return true;
+  const message = String(error.message || "");
+  return message.includes("incident_activity") && message.includes("does not exist");
 }
 
 function bearerOk(request, token) {

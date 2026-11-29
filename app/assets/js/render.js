@@ -1,5 +1,6 @@
 import { INTERVALS, els, state } from './state.js';
-import { $, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
+import { $, activityStamp, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
+import { loadIncidentActivity } from './storage.js';
 import { ico } from './icons.js';
 import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 
@@ -906,6 +907,71 @@ function incidentRegions(incident, events) {
   return rows;
 }
 
+function activityKey(incident) {
+  return incident.id + ':' + incident.started + ':' + (incident.resolved == null ? '' : incident.resolved);
+}
+
+function ensureIncidentActivity(incident) {
+  var key = activityKey(incident);
+  var same = state.activityKey === key;
+  var fresh = same && state.activityAt && (Date.now() - state.activityAt < 15000);
+  if (fresh || state.activityLoadingKey === key) return;
+  var keep = same && Array.isArray(state.activityItems);
+  state.activityKey = key;
+  state.activityLoadingKey = key;
+  if (!keep) {
+    state.activityItems = null;
+    state.activityError = '';
+  }
+  loadIncidentActivity(incident.id, incident.started, incident.resolved).then(function (data) {
+    if (state.activityKey !== key) return;
+    state.activityLoadingKey = '';
+    state.activityAt = Date.now();
+    if (!data || !data.ok || !Array.isArray(data.activity)) {
+      if (!keep) {
+        state.activityItems = [];
+        state.activityError = (data && data.error) || 'The activity log could not be loaded.';
+      }
+    } else {
+      state.activityItems = data.activity;
+      state.activityError = '';
+    }
+    renderIncidentDetail();
+  });
+}
+
+function activityCard(incident) {
+  ensureIncidentActivity(incident);
+  var html = '<article class="detail-card"><p class="detail-kicker">Activity log</p>';
+  if (state.activityError) {
+    html += '<p class="detail-quiet">' + esc(state.activityError) + '</p></article>';
+    return html;
+  }
+  if (!state.activityItems) {
+    html += '<p class="detail-quiet">Loading the activity log.</p></article>';
+    return html;
+  }
+  if (!state.activityItems.length) {
+    html += '<div class="detail-clear"><p class="detail-clear-title">No activity yet</p><p>Checks for this window will show here.</p></div></article>';
+    return html;
+  }
+  html += '<ul class="activity-log">';
+  var i;
+  for (i = 0; i < state.activityItems.length; i += 1) {
+    var item = state.activityItems[i];
+    var when = new Date(item.at);
+    var iso = isNaN(when.getTime()) ? '' : when.toISOString();
+    html += '<li><p class="activity-log-title">' + esc(item.title || '') + '</p>';
+    if (item.status) {
+      var failed = String(item.status).toUpperCase() === 'FAILED';
+      html += '<p class="activity-log-status' + (failed ? ' is-failed' : '') + '">' + esc(String(item.status).toUpperCase()) + '</p>';
+    }
+    html += '<time datetime="' + esc(iso) + '">' + esc(activityStamp(item.at)) + '</time></li>';
+  }
+  html += '</ul></article>';
+  return html;
+}
+
 export function renderIncidentDetail() {
   var hash = location.hash.replace(/^#/, '');
   if (hash.indexOf('incident/') !== 0) return;
@@ -979,25 +1045,7 @@ export function renderIncidentDetail() {
     html += '</ul>';
   }
   html += '</article>';
-  html += '<article class="detail-card"><p class="detail-kicker">Activity</p>';
-  if (!events.length) {
-    html += '<div class="detail-clear"><p class="detail-clear-title">No activity yet</p><p>Checks for this window will show here.</p></div>';
-  } else {
-    html += '<ul class="incident-activity">';
-    for (i = 0; i < events.length; i += 1) {
-      var entry = events[i];
-      var entryTone = sampleTone(entry);
-      var where = entry.region && PLACES[entry.region] ? PLACES[entry.region] : '';
-      var line = detailText(entry) || toneWord(entryTone) || entry.state;
-      if (where) line += ' · ' + where;
-      var mark = entryTone === 'up' ? 'is-up' : entryTone === 'down' ? 'is-down' : entryTone === 'slow' ? 'is-slow' : 'is-wait';
-      html += '<li><span class="incident-activity-mark ' + mark + '" aria-hidden="true"></span>';
-      html += '<span class="incident-activity-copy">' + esc(line) + '</span>';
-      html += '<span class="incident-activity-time">' + esc(stamp(entry.at)) + '</span></li>';
-    }
-    html += '</ul>';
-  }
-  html += '</article>';
+  html += activityCard(incident);
   html += '<article class="detail-card"><p class="detail-kicker">Comments</p><div class="detail-clear"><p class="detail-clear-title">No comments</p><p>Notes on this incident will show here.</p></div></article>';
   html += '</div>';
   html += '<aside class="incident-side">';

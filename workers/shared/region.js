@@ -23,8 +23,39 @@ export async function handle(request, env) {
   }
 
   const jobs = Array.isArray(body.jobs) ? body.jobs.slice(0, MAX_JOBS) : [];
-  const results = await mapPool(jobs, CONCURRENCY, probe);
-  return Response.json({ region: env.REGION || "", results });
+  const [results, ip] = await Promise.all([mapPool(jobs, CONCURRENCY, probe), probeAddress()]);
+  return Response.json({ region: env.REGION || "", ip, results });
+}
+
+let cachedIp = "";
+let ipTask = null;
+
+function probeAddress() {
+  if (cachedIp) return Promise.resolve(cachedIp);
+  if (ipTask) return ipTask;
+  ipTask = fetch("https://1.1.1.1/cdn-cgi/trace", { signal: AbortSignal.timeout(2500) })
+    .then((response) => (response.ok ? response.text() : ""))
+    .then((text) => {
+      const line = String(text || "").split("\n").find((item) => item.startsWith("ip="));
+      const ip = cleanIp(line ? line.slice(3) : "");
+      if (ip) cachedIp = ip;
+      return ip;
+    })
+    .catch(() => "")
+    .finally(() => {
+      ipTask = null;
+    });
+  return ipTask;
+}
+
+function cleanIp(value) {
+  const ip = String(value || "").trim();
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+    const ok = ip.split(".").every((part) => Number(part) <= 255);
+    return ok ? ip : "";
+  }
+  if (ip.includes(":") && /^[0-9a-f:]+$/i.test(ip) && ip.length <= 64) return ip;
+  return "";
 }
 
 function authorized(request, token) {
