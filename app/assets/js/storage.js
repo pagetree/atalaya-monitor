@@ -47,12 +47,22 @@ function goToSignIn(response) {
 
 function applyBoard(data) {
   var monitors = [];
+  var groups = [];
   var log = [];
   var i;
   if (data && Array.isArray(data.monitors)) {
     for (i = 0; i < data.monitors.length; i += 1) {
       var monitor = normalizeMonitor(data.monitors[i]);
       if (monitor) monitors.push(monitor);
+    }
+  }
+  if (data && Array.isArray(data.groups)) {
+    for (i = 0; i < data.groups.length; i += 1) {
+      var group = data.groups[i];
+      if (!group || typeof group.id !== 'string' || !group.id) continue;
+      var name = typeof group.name === 'string' ? group.name.trim().slice(0, 60) : '';
+      if (!name) continue;
+      groups.push({ id: group.id, name: name });
     }
   }
   if (data && Array.isArray(data.log)) {
@@ -62,6 +72,7 @@ function applyBoard(data) {
     }
   }
   state.monitors = monitors;
+  state.groups = groups;
   state.log = log;
   state.statusPublic = !!(data && data.statusPublic);
   state.boardReady = true;
@@ -157,6 +168,8 @@ export function importLocal() {
     var monitor = list[index];
     return postMonitor('create', {
       name: monitor && monitor.name,
+      group: monitor && monitor.group && monitor.group.name,
+      favorite: !!(monitor && monitor.favorite),
       url: monitor && monitor.url,
       kind: monitor && monitor.kind,
       phrase: monitor && monitor.phrase,

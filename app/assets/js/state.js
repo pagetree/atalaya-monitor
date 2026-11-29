@@ -10,6 +10,7 @@ export var STATES = { up: 1, down: 1, answered: 1 };
 
 export var state = {
   monitors: [],
+  groups: [],
   log: [],
   settings: { interval: 300000, period: 24 },
   statusPublic: null,

@@ -10,6 +10,7 @@ export function ico(name) {
     save: '<path d="M3 8.2l3.2 3.2L13 4.6"/>',
     x: '<path d="M4 4l8 8M12 4L4 12"/>',
     clock: '<circle cx="8" cy="8" r="5.4"/><path d="M8 5v3.2l2.2 1.4"/>',
+    star: '<path d="M8 1.8l1.9 3.8 4.2.6-3 2.9.7 4.1L8 11.3l-3.8 2 .7-4.1-3-2.9 4.2-.6L8 1.8z"/>',
     bars: '<path d="M3 12.5V9M8 12.5V6M13 12.5V3.5"/>',
     empty: '<circle cx="8" cy="8" r="5.4"/><path d="M8 5.2V8l2 1.4"/>'
   };

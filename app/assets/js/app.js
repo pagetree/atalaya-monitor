@@ -7,6 +7,24 @@ var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
 var INTERVAL_LONG_WORDS = ['1 minute', '5 minutes', '15 minutes', '30 minutes', '60 minutes'];
 
+function syncGroupOptions() {
+  var list = $('group-options');
+  if (!list) return;
+  var html = '';
+  var groups = Array.isArray(state.groups) ? state.groups : [];
+  var i;
+  for (i = 0; i < groups.length; i += 1) {
+    if (!groups[i] || !groups[i].name) continue;
+    var safeName = groups[i].name
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+    html += '<option value="' + safeName + '"></option>';
+  }
+  list.innerHTML = html;
+}
+
 function closeClear() {
   els.clearAsk.hidden = true;
   if (state.returnFocus && state.returnFocus.focus) state.returnFocus.focus();
@@ -55,15 +73,18 @@ function onClick(event) {
   if (action === 'edit-save') {
     var edited = findMonitor(id);
     var nameField = $('edit-name-' + id);
+    var groupField = $('edit-group-' + id);
     var everyField = $('edit-every-' + id);
     if (!edited || !nameField || state.saving) return;
     var nextName = nameField.value.trim().slice(0, 80);
+    var nextGroup = groupField ? groupField.value.trim().slice(0, 60) : '';
     var nextInterval = everyField ? cleanInterval(Number(everyField.value)) : edited.interval;
     state.saving = true;
     postMonitor('update', {
       id: id,
       name: nextName || hostFrom(edited.url),
-      interval: nextInterval
+      interval: nextInterval,
+      group: nextGroup
     }).then(function (data) {
       state.saving = false;
       if (!data || !data.ok) {
@@ -71,7 +92,10 @@ function onClick(event) {
         return;
       }
       state.editId = null;
-      return loadBoard().then(render);
+      return loadBoard().then(function () {
+        syncGroupOptions();
+        render();
+      });
     });
     return;
   }
@@ -93,7 +117,28 @@ function onClick(event) {
         setBanner((data && data.error) || 'Could not save that change.');
         return;
       }
-      return loadBoard().then(render);
+      return loadBoard().then(function () {
+        syncGroupOptions();
+        render();
+      });
+    });
+    return;
+  }
+
+  if (action === 'favorite') {
+    if (!findMonitor(id) || state.saving) return;
+    state.pendingRemove = null;
+    state.saving = true;
+    postMonitor('favorite', { id: id }).then(function (data) {
+      state.saving = false;
+      if (!data || !data.ok) {
+        setBanner((data && data.error) || 'Could not save that change.');
+        return;
+      }
+      return loadBoard().then(function () {
+        syncGroupOptions();
+        render();
+      });
     });
     return;
   }
@@ -116,7 +161,10 @@ function onClick(event) {
         render();
         return;
       }
-      return loadBoard().then(render);
+      return loadBoard().then(function () {
+        syncGroupOptions();
+        render();
+      });
     });
     return;
   }
@@ -164,7 +212,10 @@ function onClick(event) {
       state.pendingRemove = null;
       els.clearAsk.hidden = true;
       setBanner('');
-      return loadBoard().then(render);
+      return loadBoard().then(function () {
+        syncGroupOptions();
+        render();
+      });
     });
   }
 }
@@ -233,10 +284,14 @@ function onAdd(event) {
   }
   if (state.saving) return;
   var name = form.name.value.trim().slice(0, 80);
+  var favorite = !!(form.favorite && form.favorite.checked);
   var interval = cleanInterval(Number(form.interval.value));
+  var group = form.group ? form.group.value.trim().slice(0, 60) : '';
   state.saving = true;
   postMonitor('create', {
     name: name,
+    group: group,
+    favorite: favorite,
     url: url,
     kind: kind,
     phrase: kind === 'keyword' ? phrase : '',
@@ -255,13 +310,18 @@ function onAdd(event) {
     savePrefs();
     setFormError('');
     form.name.value = '';
+    if (form.group) form.group.value = '';
+    if (form.favorite) form.favorite.checked = false;
     form.url.value = '';
     if (form.phrase) form.phrase.value = '';
     if (form.exclude) form.exclude.value = '';
     if (form.success) form.success.value = '';
     if (form.port) form.port.value = '';
     if (location.hash === '#add') location.hash = 'monitors';
-    return loadBoard().then(render);
+    return loadBoard().then(function () {
+      syncGroupOptions();
+      render();
+    });
   });
 }
 
@@ -447,7 +507,10 @@ export function init() {
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
-    loadBoard().then(render);
+    loadBoard().then(function () {
+      syncGroupOptions();
+      render();
+    });
   });
 
   window.addEventListener('hashchange', function () {
@@ -459,11 +522,18 @@ export function init() {
   if (location.hash === '#add' && els.form && els.form.url) els.form.url.focus();
   render();
   loadBoard().then(function (ok) {
+    syncGroupOptions();
     render();
-    if (ok) return importLocal().then(render);
+    if (ok) return importLocal().then(function () {
+      syncGroupOptions();
+      render();
+    });
   });
   setInterval(function () {
     if (document.hidden || state.editId || state.moreId || state.pendingRemove || state.saving) return;
-    loadBoard().then(render);
+    loadBoard().then(function () {
+      syncGroupOptions();
+      render();
+    });
   }, 20000);
 }

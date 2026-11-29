@@ -217,12 +217,21 @@ export function normalizeMonitor(m) {
     regions: cleanRegions(m.regions),
     notify: m.notify === 'email' ? 'email' : 'email',
     paused: Boolean(m.paused),
+    favorite: Boolean(m.favorite),
+    group: normalizeGroup(m.group),
     createdAt: createdAtFrom(m),
     last: normalizeLast(m.last),
     spots: spotsFrom(m.spots),
     samples: normalizeSamples(m.samples),
     checks: checksFrom(m.checks)
   };
+}
+
+function normalizeGroup(group) {
+  if (!group || typeof group !== 'object') return { id: null, name: '' };
+  var id = typeof group.id === 'string' && group.id ? group.id : null;
+  var name = typeof group.name === 'string' ? group.name.trim().slice(0, 60) : '';
+  return { id: id, name: name };
 }
 
 function createdAtFrom(monitor) {

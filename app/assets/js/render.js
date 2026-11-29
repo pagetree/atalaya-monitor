@@ -105,6 +105,7 @@ function barsHtml(m) {
 }
 
 function rank(m) {
+  if (m.favorite) return -1;
   if (m.last && m.last.state === 'down' && !m.paused) return 0;
   if (!m.last && !m.paused) return 2;
   if (m.paused) return 4;
@@ -117,10 +118,18 @@ function displayList() {
   var i;
   for (i = 0; i < state.monitors.length; i += 1) {
     var m = state.monitors[i];
-    if (q && (m.name + ' ' + m.url).toLowerCase().indexOf(q) === -1) continue;
+    var groupName = (m.group && m.group.name) ? m.group.name : '';
+    if (q && (m.name + ' ' + m.url + ' ' + groupName).toLowerCase().indexOf(q) === -1) continue;
     rows.push({ m: m, index: i });
   }
   rows.sort(function (a, b) {
+    var ga = (a.m.group && a.m.group.name ? a.m.group.name : '').toLowerCase();
+    var gb = (b.m.group && b.m.group.name ? b.m.group.name : '').toLowerCase();
+    if (ga !== gb) {
+      if (!ga) return 1;
+      if (!gb) return -1;
+      return ga < gb ? -1 : 1;
+    }
     return rank(a.m) - rank(b.m) || a.index - b.index;
   });
   return rows;
@@ -162,14 +171,21 @@ export function renderRows() {
     html = '<p class="monitor-empty"><span class="empty">No monitors match that search.</span></p>';
   } else {
     var i;
+    var lastGroup = '';
     for (i = 0; i < rows.length; i += 1) {
       var m = rows[i].m;
+      var groupName = (m.group && m.group.name) ? m.group.name : '';
+      if (groupName !== lastGroup) {
+        html += '<p class="monitor-group-title">' + esc(groupName || 'Ungrouped') + '</p>';
+        lastGroup = groupName;
+      }
       var removeLabel = state.pendingRemove === m.id ? 'Confirm remove' : 'Remove';
       var pauseLabel = m.paused ? 'Resume' : 'Pause';
       var editing = state.editId === m.id;
       var open = state.moreId === m.id;
       var custom = m.name && m.name !== hostFrom(m.url);
       var title = custom ? m.name : m.url;
+      var star = m.favorite ? '<span class="monitor-fav" aria-label="Favorite" title="Favorite">★</span>' : '';
       var uptime = uptimeText(m);
       var cardTone = '';
       if (!m.paused && m.last) {
@@ -179,7 +195,7 @@ export function renderRows() {
       html += '<article class="monitor-card' + cardTone + (editing ? ' is-editing' : '') + '" data-href="#monitor/' + encodeURIComponent(m.id) + '">';
       html += '<span class="monitor-pip ' + pipClass(m) + '" aria-hidden="true"></span>';
       html += '<div class="monitor-id">';
-      html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="#monitor/' + encodeURIComponent(m.id) + '">' + esc(title) + '</a>';
+      html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="#monitor/' + encodeURIComponent(m.id) + '">' + star + esc(title) + '</a>';
       html += '<p class="monitor-meta">';
       html += '<span class="monitor-type-badge">' + kindLabel(m.kind) + '</span>';
       if (custom) html += '<a class="monitor-host" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(m.url) + '</a>';
@@ -188,6 +204,7 @@ export function renderRows() {
       html += '<div class="monitor-side">';
       if (editing) {
         html += '<label class="monitor-name">Name<input id="edit-name-' + esc(m.id) + '" value="' + esc(m.name) + '" maxlength="80"></label>';
+        html += '<label class="monitor-name">Group<input id="edit-group-' + esc(m.id) + '" value="' + esc(groupName) + '" maxlength="60" list="group-options" placeholder="Optional"></label>';
         html += '<select id="edit-every-' + esc(m.id) + '" aria-label="Interval for ' + esc(m.name) + '">' + optionsHtml(m.interval) + '</select>';
         html += '<button type="button" class="act" data-action="edit-save" data-id="' + esc(m.id) + '">' + ico('save') + 'Save</button>';
         html += '<button type="button" class="act" data-action="edit-cancel" data-id="' + esc(m.id) + '">' + ico('x') + 'Cancel</button>';
@@ -201,6 +218,7 @@ export function renderRows() {
           html += '<span class="monitor-menu" role="menu">';
           html += '<a class="act" role="menuitem" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + ico('view') + 'View</a>';
           html += '<button type="button" class="act" role="menuitem" data-action="edit" data-id="' + esc(m.id) + '">' + ico('edit') + 'Edit</button>';
+          html += '<button type="button" class="act" role="menuitem" data-action="favorite" data-id="' + esc(m.id) + '">' + ico('star') + (m.favorite ? 'Remove favorite' : 'Add to favorites') + '</button>';
           html += '<button type="button" class="act" role="menuitem" data-action="pause" data-id="' + esc(m.id) + '" id="pause-' + esc(m.id) + '">' + ico(m.paused ? 'play' : 'pause') + pauseLabel + '</button>';
           html += '<button type="button" class="act" role="menuitem" data-action="remove" data-id="' + esc(m.id) + '" id="remove-' + esc(m.id) + '">' + ico('trash') + removeLabel + '</button>';
           html += '</span>';

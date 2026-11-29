@@ -8,6 +8,15 @@
   gap: 10px;
 }
 
+.monitor-group-title {
+  margin: 12px 2px 2px;
+  color: #3d3d3d;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .monitor-card {
   cursor: pointer;
   display: grid;
@@ -82,6 +91,14 @@
   text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.monitor-fav {
+  display: inline-block;
+  margin-right: 7px;
+  color: #c27a07;
+  font-size: 0.9em;
+  vertical-align: 0.06em;
 }
 
 .monitor-title:hover {

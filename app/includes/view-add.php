@@ -10,7 +10,12 @@
           <span class="lab">Name</span>
           <input name="name" maxlength="80" autocomplete="off" placeholder="Name on the board">
         </label>
+        <label class="identity-name">
+          <span class="lab">Group</span>
+          <input name="group" list="group-options" maxlength="60" autocomplete="off" placeholder="Optional group name">
+        </label>
       </div>
+      <datalist id="group-options"></datalist>
     </section>
 
     <section class="add-block">
@@ -92,6 +97,10 @@
 
     <p id="form-error" class="form-error" role="alert" hidden></p>
     <div class="sheet-foot">
+      <label class="notify-line">
+        <input type="checkbox" name="favorite" value="1">
+        <span class="notify-copy">Add this monitor to favorites</span>
+      </label>
       <label class="notify-line">
         <input type="checkbox" name="notify" value="email" checked>
         <span class="notify-copy">Email <em><?= htmlspecialchars((string) ($appUser['email'] ?? ''), ENT_QUOTES, 'UTF-8') ?></em></span>

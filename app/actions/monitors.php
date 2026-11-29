@@ -34,6 +34,8 @@ try {
         board_update($db, $user['id'], $body);
     } elseif ($action === 'pause') {
         board_pause($db, $user['id'], $body);
+    } elseif ($action === 'favorite') {
+        board_favorite($db, $user['id'], $body);
     } elseif ($action === 'delete') {
         board_delete($db, $user['id'], $body);
     } elseif ($action === 'delete-all') {
@@ -81,17 +83,62 @@ function board_has_success(PDO $db): bool
     return $known;
 }
 
+function board_has_group_id(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'monitors' AND column_name = 'group_id'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
+function board_has_favorite(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'monitors' AND column_name = 'favorite'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
+function board_has_groups_table(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'monitor_groups'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
 function board_list(PDO $db, string $userId): array
 {
     $excludeSql = board_has_exclude($db) ? 'exclude::text AS exclude' : "'{}'::text AS exclude";
     $successSql = board_has_success($db) ? 'success_codes::text AS success_codes' : "'{}'::text AS success_codes";
+    $favoriteSql = board_has_favorite($db) ? 'm.favorite' : 'FALSE AS favorite';
+    $hasGroups = board_has_group_id($db) && board_has_groups_table($db);
+    $groupIdSql = $hasGroups ? 'm.group_id::text AS group_id' : 'NULL::text AS group_id';
+    $groupNameSql = $hasGroups ? 'COALESCE(g.name, \'\') AS group_name' : "'' AS group_name";
     $stmt = $db->prepare(
-        'SELECT id::text AS id, name, url, kind, phrase, port, interval_ms, regions::text AS regions, notify, paused, '
-        . '(EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms, '
+        'SELECT m.id::text AS id, m.name, m.url, m.kind, m.phrase, m.port, m.interval_ms, m.regions::text AS regions, m.notify, m.paused, '
+        . '(EXTRACT(EPOCH FROM m.created_at) * 1000)::bigint AS created_at_ms, '
         . $excludeSql
         . ', '
         . $successSql
-        . ' FROM monitors WHERE user_id = :user_id ORDER BY created_at ASC'
+        . ', '
+        . $favoriteSql
+        . ', '
+        . $groupIdSql
+        . ', '
+        . $groupNameSql
+        . ' FROM monitors m '
+        . ($hasGroups ? 'LEFT JOIN monitor_groups g ON g.id = m.group_id ' : '')
+        . 'WHERE m.user_id = :user_id ORDER BY m.created_at ASC'
     );
     $stmt->execute(['user_id' => $userId]);
     $rows = $stmt->fetchAll();
@@ -184,8 +231,16 @@ function board_list(PDO $db, string $userId): array
     }
 
     $monitors = [];
+    $groups = [];
+    $groupSeen = [];
     foreach ($rows as $row) {
         $id = (string) $row['id'];
+        $groupId = (string) ($row['group_id'] ?? '');
+        $groupName = board_clip((string) ($row['group_name'] ?? ''), 60);
+        if ($groupId !== '' && $groupName !== '' && !isset($groupSeen[$groupId])) {
+            $groupSeen[$groupId] = true;
+            $groups[] = ['id' => $groupId, 'name' => $groupName];
+        }
         $monitors[] = [
             'id' => $id,
             'name' => $row['name'],
@@ -199,15 +254,22 @@ function board_list(PDO $db, string $userId): array
             'regions' => board_pg_array($row['regions']),
             'notify' => 'email',
             'paused' => board_flag($row['paused']),
+            'favorite' => board_flag($row['favorite']),
             'createdAt' => (int) $row['created_at_ms'],
             'last' => board_worst($latest[$id] ?? []),
             'spots' => board_spots($latest[$id] ?? []),
             'samples' => $samples[$id] ?? [],
             'checks' => $counts[$id] ?? null,
+            'group' => [
+                'id' => $groupId !== '' ? $groupId : null,
+                'name' => $groupName,
+            ],
         ];
     }
 
-    return ['ok' => true, 'monitors' => $monitors, 'log' => $log, 'statusPublic' => board_status_public($db, $userId)];
+    usort($groups, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+    return ['ok' => true, 'monitors' => $monitors, 'groups' => $groups, 'log' => $log, 'statusPublic' => board_status_public($db, $userId)];
 }
 
 function board_has_status_public(PDO $db): bool
@@ -299,6 +361,14 @@ function board_create(PDO $db, string $userId, array $body): never
     $fields = board_fields($body);
     $hasExclude = board_has_exclude($db);
     $hasSuccess = board_has_success($db);
+    $hasGroupId = board_has_group_id($db) && board_has_groups_table($db);
+    $hasFavorite = board_has_favorite($db);
+    $groupId = null;
+    if ($hasGroupId) {
+        $groupId = board_group_id($db, $userId, $fields['group']);
+    } elseif ($fields['group'] !== '') {
+        board_out(['ok' => false, 'error' => 'Groups need the latest database update.'], 409);
+    }
     if ($fields['exclude'] && !$hasExclude) {
         board_out(['ok' => false, 'error' => 'Excluded codes need the latest database update.'], 409);
     }
@@ -306,9 +376,105 @@ function board_create(PDO $db, string $userId, array $body): never
         board_out(['ok' => false, 'error' => 'Success codes need the latest database update.'], 409);
     }
 
-    if ($hasExclude && $hasSuccess) {
-        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude, success_codes)
-                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]), CAST(:success_codes AS integer[]))';
+    if ($hasExclude && $hasSuccess && $hasGroupId) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude, success_codes, group_id'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]), CAST(:success_codes AS integer[]), :group_id'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'exclude' => board_pg_ints($fields['exclude']),
+            'success_codes' => board_pg_ints($fields['success']),
+            'group_id' => $groupId,
+        ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
+    } elseif ($hasExclude && $hasGroupId) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude, group_id'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]), :group_id'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'exclude' => board_pg_ints($fields['exclude']),
+            'group_id' => $groupId,
+        ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
+    } elseif ($hasSuccess && $hasGroupId) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, success_codes, group_id'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:success_codes AS integer[]), :group_id'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'success_codes' => board_pg_ints($fields['success']),
+            'group_id' => $groupId,
+        ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
+    } elseif ($hasGroupId) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, group_id'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, :group_id'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'group_id' => $groupId,
+        ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
+    } elseif ($hasExclude && $hasSuccess) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude, success_codes'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]), CAST(:success_codes AS integer[])'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
         $params = [
             'user_id' => $userId,
             'name' => $fields['name'],
@@ -322,9 +488,16 @@ function board_create(PDO $db, string $userId, array $body): never
             'exclude' => board_pg_ints($fields['exclude']),
             'success_codes' => board_pg_ints($fields['success']),
         ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
     } elseif ($hasExclude) {
-        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude)
-                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]))';
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[])'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
         $params = [
             'user_id' => $userId,
             'name' => $fields['name'],
@@ -337,9 +510,16 @@ function board_create(PDO $db, string $userId, array $body): never
             'notify' => 'email',
             'exclude' => board_pg_ints($fields['exclude']),
         ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
     } elseif ($hasSuccess) {
-        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, success_codes)
-                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:success_codes AS integer[]))';
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, success_codes'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:success_codes AS integer[])'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
         $params = [
             'user_id' => $userId,
             'name' => $fields['name'],
@@ -352,9 +532,16 @@ function board_create(PDO $db, string $userId, array $body): never
             'notify' => 'email',
             'success_codes' => board_pg_ints($fields['success']),
         ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
     } else {
-        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify)
-                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify)';
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify'
+            . ($hasFavorite ? ', favorite' : '')
+            . ')
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify'
+            . ($hasFavorite ? ', :favorite' : '')
+            . ')';
         $params = [
             'user_id' => $userId,
             'name' => $fields['name'],
@@ -366,6 +553,9 @@ function board_create(PDO $db, string $userId, array $body): never
             'regions' => board_pg_text($fields['regions']),
             'notify' => 'email',
         ];
+        if ($hasFavorite) {
+            $params['favorite'] = $fields['favorite'];
+        }
     }
 
     $stmt = $db->prepare($sql);
@@ -378,20 +568,42 @@ function board_update(PDO $db, string $userId, array $body): never
     $id = board_id($body);
     $name = board_clip((string) ($body['name'] ?? ''), 80);
     $interval = board_interval($body['interval'] ?? 0);
+    $group = board_group((string) ($body['group'] ?? ''));
+    $hasGroupId = board_has_group_id($db) && board_has_groups_table($db);
+    $groupId = null;
+    if ($hasGroupId) {
+        $groupId = board_group_id($db, $userId, $group);
+    } elseif ($group !== '') {
+        board_out(['ok' => false, 'error' => 'Groups need the latest database update.'], 409);
+    }
     $current = board_owned($db, $userId, $id);
     if ($name === '') {
         $name = board_host($current['url']);
     }
-    $stmt = $db->prepare(
-        'UPDATE monitors SET name = :name, interval_ms = :interval_ms, updated_at = NOW()
-         WHERE id = :id AND user_id = :user_id'
-    );
-    $stmt->execute([
-        'name' => $name,
-        'interval_ms' => $interval,
-        'id' => $id,
-        'user_id' => $userId,
-    ]);
+    if ($hasGroupId) {
+        $stmt = $db->prepare(
+            'UPDATE monitors SET name = :name, interval_ms = :interval_ms, group_id = :group_id, updated_at = NOW()
+             WHERE id = :id AND user_id = :user_id'
+        );
+        $stmt->execute([
+            'name' => $name,
+            'interval_ms' => $interval,
+            'group_id' => $groupId,
+            'id' => $id,
+            'user_id' => $userId,
+        ]);
+    } else {
+        $stmt = $db->prepare(
+            'UPDATE monitors SET name = :name, interval_ms = :interval_ms, updated_at = NOW()
+             WHERE id = :id AND user_id = :user_id'
+        );
+        $stmt->execute([
+            'name' => $name,
+            'interval_ms' => $interval,
+            'id' => $id,
+            'user_id' => $userId,
+        ]);
+    }
     board_out(['ok' => true]);
 }
 
@@ -401,6 +613,20 @@ function board_pause(PDO $db, string $userId, array $body): never
     board_owned($db, $userId, $id);
     $stmt = $db->prepare(
         'UPDATE monitors SET paused = NOT paused, updated_at = NOW() WHERE id = :id AND user_id = :user_id'
+    );
+    $stmt->execute(['id' => $id, 'user_id' => $userId]);
+    board_out(['ok' => true]);
+}
+
+function board_favorite(PDO $db, string $userId, array $body): never
+{
+    if (!board_has_favorite($db)) {
+        board_out(['ok' => false, 'error' => 'Favorites need the latest database update.'], 409);
+    }
+    $id = board_id($body);
+    board_owned($db, $userId, $id);
+    $stmt = $db->prepare(
+        'UPDATE monitors SET favorite = NOT favorite, updated_at = NOW() WHERE id = :id AND user_id = :user_id'
     );
     $stmt->execute(['id' => $id, 'user_id' => $userId]);
     board_out(['ok' => true]);
@@ -498,6 +724,8 @@ function board_fields(array $body): array
     }
 
     $name = board_clip((string) ($body['name'] ?? ''), 80);
+    $group = board_group((string) ($body['group'] ?? ''));
+    $favorite = !empty($body['favorite']);
     if ($name === '') {
         $name = board_host($url);
     }
@@ -512,7 +740,42 @@ function board_fields(array $body): array
         'regions' => $regions,
         'exclude' => $exclude,
         'success' => $success,
+        'group' => $group,
+        'favorite' => $favorite,
     ];
+}
+
+function board_group(string $value): string
+{
+    return board_clip(trim($value), 60);
+}
+
+function board_group_id(PDO $db, string $userId, string $group): ?string
+{
+    if ($group === '') {
+        return null;
+    }
+    $find = $db->prepare('SELECT id::text AS id FROM monitor_groups WHERE user_id = :user_id AND name = :name');
+    $find->execute([
+        'user_id' => $userId,
+        'name' => $group,
+    ]);
+    $id = $find->fetchColumn();
+    if (is_string($id) && $id !== '') {
+        return $id;
+    }
+
+    $create = $db->prepare(
+        'INSERT INTO monitor_groups (user_id, name) VALUES (:user_id, :name)
+         ON CONFLICT (user_id, name) DO UPDATE SET updated_at = NOW()
+         RETURNING id::text'
+    );
+    $create->execute([
+        'user_id' => $userId,
+        'name' => $group,
+    ]);
+    $newId = $create->fetchColumn();
+    return is_string($newId) && $newId !== '' ? $newId : null;
 }
 
 function board_exclude(mixed $value): ?array
