@@ -18,19 +18,21 @@
       </label>
     </div>
   </div>
-  <table class="sheet" aria-labelledby="incidents-title">
-    <thead>
-      <tr>
-        <th scope="col">Status</th>
-        <th scope="col">Monitor</th>
-        <th scope="col">Root Cause</th>
-        <th scope="col">Comments</th>
-        <th scope="col">Started</th>
-        <th scope="col">Resolved</th>
-        <th scope="col">Duration</th>
-        <th scope="col">Visibility</th>
-      </tr>
-    </thead>
-    <tbody id="incident-rows"></tbody>
-  </table>
+  <div class="data-sheet">
+    <table class="sheet" aria-labelledby="incidents-title">
+      <thead>
+        <tr>
+          <th scope="col">Status</th>
+          <th scope="col">Monitor</th>
+          <th scope="col">Root Cause</th>
+          <th scope="col">Comments</th>
+          <th scope="col">Started</th>
+          <th scope="col">Resolved</th>
+          <th scope="col">Duration</th>
+          <th scope="col">Visibility</th>
+        </tr>
+      </thead>
+      <tbody id="incident-rows"></tbody>
+    </table>
+  </div>
 </section>

@@ -20,7 +20,7 @@
     </div>
   </div>
   <p id="log-status" class="hint" hidden>Checking.</p>
-  <div class="log-sheet">
+  <div class="data-sheet">
     <table class="sheet" aria-labelledby="log-title">
       <thead>
         <tr>

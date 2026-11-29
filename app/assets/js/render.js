@@ -460,8 +460,11 @@ export function renderAlerts() {
     var pill = ongoing
       ? '<span class="pill pill-ongoing"><span class="dot" aria-hidden="true"></span>Ongoing</span>'
       : '<span class="pill pill-resolved"><span class="dot" aria-hidden="true"></span>Resolved</span>';
+    var rowTone = ongoing
+      ? (row.tone === 'slow' ? 'is-slow' : 'is-down')
+      : 'is-up';
     var path = '#incident/' + encodeURIComponent(row.id) + '/' + row.started;
-    html += '<tr class="incident-row' + (ongoing ? ' is-down' : '') + '" data-href="' + esc(path) + '" tabindex="0">';
+    html += '<tr class="incident-row tone-row ' + rowTone + '" data-href="' + esc(path) + '" tabindex="0">';
     html += '<td class="status" data-label="Status">' + pill + '</td>';
     html += '<td data-label="Monitor"><a class="name" href="' + esc(path) + '">' + esc(row.name) + '</a></td>';
     html += '<td data-label="Root Cause"><a class="incident-cause" href="' + esc(path) + '">' + esc(row.cause || 'Service down') + '</a></td>';
@@ -624,7 +627,7 @@ export function renderLog() {
     var name = href
       ? '<a class="name" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + esc(row.name) + '</a>'
       : '<span class="name">' + esc(row.name) + '</span>';
-    html += '<tr class="log-row ' + rowTone + '">';
+    html += '<tr class="log-row tone-row ' + rowTone + '">';
     html += '<td class="when" data-label="When">' + esc(stamp(row.at)) + '</td>';
     html += '<td class="monitor" data-label="Monitor">' + name + (row.url ? '<span class="url">' + esc(row.url) + '</span>' : '') + '</td>';
     html += '<td class="status" data-label="Result"><span class="pill ' + pill + '"><span class="dot" aria-hidden="true"></span>' + esc(word) + '</span></td>';
