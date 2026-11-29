@@ -971,8 +971,11 @@ function board_activity_farmed(PDO $db, string $userId, string $id, int $started
     if (!board_has_activity($db)) {
         return [];
     }
-    $sql = 'SELECT a.kind, a.title, a.status, a.region,
-            (EXTRACT(EPOCH FROM a.created_at) * 1000)::bigint AS at_ms
+    $exchange = board_has_exchange($db)
+        ? ', a.request_url, a.request_headers, a.response_status, a.response_headers, a.response_body'
+        : '';
+    $sql = 'SELECT a.kind, a.title, a.status, a.region, m.url, m.kind AS monitor_kind,
+            (EXTRACT(EPOCH FROM a.created_at) * 1000)::bigint AS at_ms' . $exchange . '
          FROM incident_activity a
          INNER JOIN monitors m ON m.id = a.monitor_id
          WHERE a.monitor_id = :id
@@ -988,24 +991,51 @@ function board_activity_farmed(PDO $db, string $userId, string $id, int $started
     $stmt->execute($params);
     $out = [];
     foreach ($stmt->fetchAll() as $row) {
+        if ((string) $row['kind'] === 'recover') {
+            continue;
+        }
         $title = trim((string) $row['title']);
         if ($title === '') {
             continue;
         }
-        $out[] = [
+        $item = [
             'at' => (int) $row['at_ms'],
             'title' => $title,
             'status' => strtoupper(trim((string) $row['status'])),
             'region' => (string) $row['region'],
             'kind' => (string) $row['kind'],
+            'request' => null,
+            'response' => null,
         ];
+        if ((string) $row['kind'] !== 'email') {
+            $stored = board_stored_exchange($row);
+            if ($stored !== null) {
+                $item['request'] = $stored['request'];
+                $item['response'] = $stored['response'];
+            } else {
+                $item['request'] = board_thin_request((string) ($row['monitor_kind'] ?? ''), (string) ($row['url'] ?? ''));
+                $item['response'] = board_thin_response(null);
+            }
+        }
+        $out[] = $item;
     }
     return $out;
 }
 
+function board_has_exchange(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'incident_activity' AND column_name = 'request_url'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
 function board_activity_from_checks(PDO $db, string $userId, string $id, int $started, ?int $resolved): array
 {
-    $sql = 'SELECT c.state, c.http_code, c.ms, c.note, c.region,
+    $sql = 'SELECT c.state, c.http_code, c.ms, c.note, c.region, m.url, m.kind AS monitor_kind,
             (EXTRACT(EPOCH FROM c.checked_at) * 1000)::bigint AS at_ms
          FROM check_results c
          INNER JOIN monitors m ON m.id = c.monitor_id
@@ -1045,24 +1075,20 @@ function board_activity_from_checks(PDO $db, string $userId, string $id, int $st
     $out = [];
     foreach ($rows as $row) {
         $bad = board_activity_bad($row['state'], $row['ms']);
-        $kind = '';
-        if ($bad && !$open) {
-            $kind = 'detect';
-        } elseif ($bad && $open) {
-            $kind = 'confirm';
-        } elseif (!$bad && $open) {
-            $kind = 'recover';
-        }
-        if ($kind === '') {
+        if (!$bad) {
+            $open = false;
             continue;
         }
-        $open = $kind !== 'recover';
+        $kind = $open ? 'confirm' : 'detect';
+        $open = true;
         $out[] = [
             'at' => (int) $row['at_ms'],
             'title' => board_activity_title($row, $kind),
             'status' => '',
             'region' => (string) $row['region'],
             'kind' => $kind,
+            'request' => board_thin_request((string) ($row['monitor_kind'] ?? ''), (string) ($row['url'] ?? '')),
+            'response' => board_thin_response($row['http_code'] === null ? null : (int) $row['http_code']),
         ];
     }
     return $out;
@@ -1072,8 +1098,8 @@ function board_activity_merge(array $farmed, array $synth): array
 {
     $out = $farmed;
     foreach ($synth as $row) {
-        $dup = false;
-        foreach ($farmed as $have) {
+        $dupAt = null;
+        foreach ($out as $index => $have) {
             if (($have['kind'] ?? '') === 'email') {
                 continue;
             }
@@ -1081,12 +1107,18 @@ function board_activity_merge(array $farmed, array $synth): array
                 continue;
             }
             if (abs((int) $have['at'] - (int) $row['at']) < 30000) {
-                $dup = true;
+                $dupAt = $index;
                 break;
             }
         }
-        if (!$dup) {
+        if ($dupAt === null) {
             $out[] = $row;
+            continue;
+        }
+        $current = $out[$dupAt]['response'] ?? null;
+        $incoming = $row['response'] ?? null;
+        if (is_array($current) && empty($current['kept']) && is_array($incoming) && $incoming['status'] !== null && $current['status'] === null) {
+            $out[$dupAt]['response']['status'] = $incoming['status'];
         }
     }
     usort($out, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
@@ -1099,9 +1131,76 @@ function board_activity_merge(array $farmed, array $synth): array
             'at' => (int) $row['at'],
             'title' => (string) $row['title'],
             'status' => (string) $row['status'],
+            'request' => $row['request'] ?? null,
+            'response' => $row['response'] ?? null,
         ];
     }
     return $clean;
+}
+
+function board_stored_exchange(array $row): ?array
+{
+    if (!array_key_exists('request_url', $row)) {
+        return null;
+    }
+    $url = trim((string) $row['request_url']);
+    if ($url === '') {
+        return null;
+    }
+    $packed = json_decode((string) ($row['request_headers'] ?? ''), true);
+    $method = 'GET';
+    $headers = [];
+    if (is_array($packed) && isset($packed['headers']) && is_array($packed['headers'])) {
+        $method = (string) ($packed['method'] ?? 'GET') === 'TCP' ? 'TCP' : 'GET';
+        $headers = board_header_map($packed['headers']);
+    }
+    $responseHeaders = json_decode((string) ($row['response_headers'] ?? ''), true);
+    return [
+        'request' => [
+            'method' => $method,
+            'url' => $url,
+            'headers' => $headers,
+        ],
+        'response' => [
+            'status' => $row['response_status'] === null || $row['response_status'] === '' ? null : (int) $row['response_status'],
+            'headers' => board_header_map(is_array($responseHeaders) ? $responseHeaders : []),
+            'body' => (string) ($row['response_body'] ?? ''),
+            'kept' => true,
+        ],
+    ];
+}
+
+function board_thin_request(string $kind, string $url): array
+{
+    $port = $kind === 'port';
+    return [
+        'method' => $port ? 'TCP' : 'GET',
+        'url' => $url,
+        'headers' => $port ? [] : ['User-Agent' => 'Atalaya', 'Accept' => '*/*'],
+    ];
+}
+
+function board_thin_response(?int $status): array
+{
+    return [
+        'status' => $status,
+        'headers' => [],
+        'body' => '',
+        'kept' => false,
+    ];
+}
+
+function board_header_map(array $headers): array
+{
+    $out = [];
+    foreach ($headers as $name => $value) {
+        $name = trim((string) $name);
+        if ($name === '' || isset($out[$name]) || count($out) >= 40) {
+            continue;
+        }
+        $out[$name] = trim((string) $value);
+    }
+    return $out;
 }
 
 function board_activity_bad(mixed $state, mixed $ms): bool

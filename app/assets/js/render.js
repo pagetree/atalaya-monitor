@@ -922,6 +922,9 @@ function ensureIncidentActivity(incident) {
   if (!keep) {
     state.activityItems = null;
     state.activityError = '';
+    state.activityPick = 0;
+    state.exchangeRequest = 'url';
+    state.exchangeResponse = 'body';
   }
   loadIncidentActivity(incident.id, incident.started, incident.resolved).then(function (data) {
     if (state.activityKey !== key) return;
@@ -935,9 +938,87 @@ function ensureIncidentActivity(incident) {
     } else {
       state.activityItems = data.activity;
       state.activityError = '';
+      if (!keep || state.activityPick >= data.activity.length) state.activityPick = defaultActivityPick(data.activity);
     }
     renderIncidentDetail();
   });
+}
+
+function defaultActivityPick(items) {
+  var i;
+  for (i = 0; i < items.length; i += 1) {
+    if (items[i] && items[i].request && items[i].request.url) return i;
+  }
+  return 0;
+}
+
+function activityPick() {
+  var items = state.activityItems || [];
+  var pick = state.activityPick || 0;
+  if (pick < 0 || pick >= items.length) return 0;
+  return pick;
+}
+
+function pickedActivity() {
+  var items = state.activityItems || [];
+  if (!items.length) return null;
+  return items[activityPick()] || null;
+}
+
+function headerBlock(headers) {
+  var keys = headers ? Object.keys(headers) : [];
+  if (!keys.length) return 'No headers were kept for this check.';
+  var lines = [];
+  var i;
+  for (i = 0; i < keys.length; i += 1) lines.push(keys[i] + ': ' + headers[keys[i]]);
+  return lines.join('\n');
+}
+
+export function exchangePlain(pane) {
+  var item = pickedActivity();
+  if (pane === 'request') {
+    var request = item && item.request;
+    if (!request || !request.url) return 'No request was kept for this line.';
+    if ((state.exchangeRequest || 'url') === 'headers') return headerBlock(request.headers);
+    return (request.method || 'GET') + ' ' + request.url;
+  }
+  var response = item && item.response;
+  if (!response) return 'No response was kept for this line.';
+  if ((state.exchangeResponse || 'body') === 'headers') return headerBlock(response.headers);
+  var lines = [];
+  if (response.status != null) lines.push('HTTP ' + response.status);
+  if (!response.kept) {
+    lines.push('The response body was not kept for this check.');
+  } else if (!response.body) {
+    lines.push(response.status == null ? 'No response came back.' : 'The response had no body.');
+  } else {
+    if (lines.length) lines.push('');
+    lines.push(response.body);
+  }
+  return lines.join('\n');
+}
+
+export function downloadableExchange() {
+  var item = pickedActivity();
+  return !!(item && item.response && item.response.body);
+}
+
+function exchangeCard(pane) {
+  var responsePane = pane === 'response';
+  var label = responsePane ? 'Response' : 'Request';
+  var current = responsePane ? (state.exchangeResponse || 'body') : (state.exchangeRequest || 'url');
+  var tabs = responsePane ? [['body', 'Body'], ['headers', 'Headers']] : [['url', 'URL'], ['headers', 'Headers']];
+  var html = '<article class="detail-card exchange-card">';
+  html += '<div class="exchange-head"><p class="detail-kicker">' + label + '</p><div class="exchange-tabs" role="tablist">';
+  var i;
+  for (i = 0; i < tabs.length; i += 1) {
+    var on = tabs[i][0] === current ? ' is-on' : '';
+    html += '<button type="button" class="exchange-tab' + on + '" data-action="exchange-tab" data-pane="' + pane + '" data-tab="' + tabs[i][0] + '">' + tabs[i][1] + '</button>';
+  }
+  html += '</div></div>';
+  html += '<div class="exchange-well"><button type="button" class="exchange-copy" data-action="copy-exchange" data-pane="' + pane + '">Copy</button>';
+  html += '<pre>' + esc(exchangePlain(pane)) + '</pre></div></article>';
+  return html;
 }
 
 function activityCard(incident) {
@@ -961,12 +1042,14 @@ function activityCard(incident) {
     var item = state.activityItems[i];
     var when = new Date(item.at);
     var iso = isNaN(when.getTime()) ? '' : when.toISOString();
-    html += '<li><p class="activity-log-title">' + esc(item.title || '') + '</p>';
+    var on = i === activityPick() ? ' is-on' : '';
+    html += '<li><button type="button" class="activity-log-hit' + on + '" data-action="activity-pick" data-pick="' + i + '">';
+    html += '<p class="activity-log-title">' + esc(item.title || '') + '</p>';
     if (item.status) {
       var failed = String(item.status).toUpperCase() === 'FAILED';
       html += '<p class="activity-log-status' + (failed ? ' is-failed' : '') + '">' + esc(String(item.status).toUpperCase()) + '</p>';
     }
-    html += '<time datetime="' + esc(iso) + '">' + esc(activityStamp(item.at)) + '</time></li>';
+    html += '<time datetime="' + esc(iso) + '">' + esc(activityStamp(item.at)) + '</time></button></li>';
   }
   html += '</ul></article>';
   return html;
@@ -1008,20 +1091,13 @@ export function renderIncidentDetail() {
   var events = incidentEvents(incident);
   var regions = incidentRegions(incident, events);
   var visibility = state.statusPublic ? 'Public' : 'Private';
-  var firstFail = null;
-  var i;
-  for (i = 0; i < events.length; i += 1) {
-    var eventTone = sampleTone(events[i]);
-    if (eventTone === 'down' || eventTone === 'slow') {
-      firstFail = events[i];
-      break;
-    }
-  }
   var html = '';
+  var i;
   html += '<div class="incident-top">';
   html += '<a class="incident-back" href="#incidents"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5M5 8h8"/></svg>Incidents</a>';
   html += '<div class="incident-actions">';
   html += '<a class="act" href="#monitor/' + encodeURIComponent(incident.id) + '"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Go to monitor</a>';
+  if (downloadableExchange()) html += '<button type="button" class="act" data-action="download-response">Download response</button>';
   html += '</div></div>';
   html += '<div class="incident-layout">';
   html += '<div class="incident-main">';
@@ -1049,21 +1125,9 @@ export function renderIncidentDetail() {
   html += '<article class="detail-card"><p class="detail-kicker">Comments</p><div class="detail-clear"><p class="detail-clear-title">No comments</p><p>Notes on this incident will show here.</p></div></article>';
   html += '</div>';
   html += '<aside class="incident-side">';
+  html += exchangeCard('request');
+  html += exchangeCard('response');
   html += '<article class="detail-card"><p class="detail-kicker">Monitor</p><p class="incident-side-title">' + esc(incident.name) + '</p><p class="detail-note"><a href="' + esc(incident.url) + '" target="_blank" rel="noopener noreferrer">' + esc(incident.url) + '</a></p><p class="detail-note">' + esc(kindLabel(incident.kind)) + ' · Visibility ' + esc(visibility) + '</p></article>';
-  html += '<article class="detail-card"><p class="detail-kicker">Latest failing check</p>';
-  if (!firstFail) {
-    html += '<p class="detail-quiet">No failing check detail in this window.</p>';
-  } else {
-    html += '<dl class="incident-facts">';
-    html += '<div><dt>When</dt><dd>' + esc(stamp(firstFail.at)) + '</dd></div>';
-    html += '<div><dt>Result</dt><dd>' + esc(toneWord(sampleTone(firstFail)) || firstFail.state) + '</dd></div>';
-    if (firstFail.code != null) html += '<div><dt>HTTP</dt><dd>' + esc(String(firstFail.code)) + '</dd></div>';
-    if (firstFail.ms != null) html += '<div><dt>Reply</dt><dd>' + esc(String(firstFail.ms)) + ' ms</dd></div>';
-    if (firstFail.region) html += '<div><dt>Region</dt><dd>' + esc(PLACES[firstFail.region] || firstFail.region) + '</dd></div>';
-    if (firstFail.note) html += '<div><dt>Note</dt><dd>' + esc(firstFail.note) + '</dd></div>';
-    html += '</dl>';
-  }
-  html += '</article>';
   html += '<article class="detail-card"><p class="detail-kicker">Timeline</p><dl class="incident-facts">';
   html += '<div><dt>Started</dt><dd>' + esc(stamp(incident.started)) + '</dd></div>';
   html += '<div><dt>Resolved</dt><dd>' + (ongoing ? 'Still open' : esc(stamp(incident.resolved))) + '</dd></div>';

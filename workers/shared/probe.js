@@ -3,6 +3,7 @@ import { connect } from "cloudflare:sockets";
 const TIMEOUT_MS = 12000;
 const PORT_TIMEOUT_MS = 5000;
 const BODY_LIMIT = 500000;
+const EXCHANGE_BODY = 8000;
 
 export async function probe(job) {
   try {
@@ -54,7 +55,7 @@ async function probePort(job) {
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   const port = Math.round(Number(job.port));
   if (!host || blockedHost(host) || port < 1 || port > 65535) {
-    return row(job, "down", null, null, "closed");
+    return portRow(job, host || String(job.url || ""), port, "down", null, "closed");
   }
 
   const started = Date.now();
@@ -64,10 +65,10 @@ async function probePort(job) {
     const opened = socket.opened.then(() => "open");
     const timeout = scheduler.wait(PORT_TIMEOUT_MS).then(() => "timeout");
     const winner = await Promise.race([opened, timeout]);
-    if (winner !== "open") return row(job, "down", null, Date.now() - started, "closed");
+    if (winner !== "open") return portRow(job, host, port, "down", Date.now() - started, "closed");
     return row(job, "up", null, Date.now() - started, "");
   } catch {
-    return row(job, "down", null, Date.now() - started, "closed");
+    return portRow(job, host, port, "down", Date.now() - started, "closed");
   } finally {
     if (socket) {
       try { await socket.close(); } catch { /* already closed */ }
@@ -81,9 +82,9 @@ async function probeHttp(job) {
   try {
     current = new URL(job.url);
   } catch {
-    return row(job, "down", null, null, "no response");
+    return httpRow(job, String(job.url || ""), "down", null, null, "no response", null, "");
   }
-  if (!allowedUrl(current)) return row(job, "down", null, null, "no response");
+  if (!allowedUrl(current)) return httpRow(job, current.href, "down", null, null, "no response", null, "");
 
   const started = Date.now();
   let response;
@@ -93,58 +94,102 @@ async function probeHttp(job) {
         method: "GET",
         redirect: "manual",
         cache: "no-store",
-        headers: { "User-Agent": "Atalaya" },
+        headers: { "User-Agent": "Atalaya", Accept: "*/*" },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (response.status < 300 || response.status >= 400) break;
       const location = response.headers.get("Location");
-      if (response.body) await response.body.cancel();
-      if (!location) return row(job, "down", response.status, Date.now() - started, "no response");
+      if (!location) return httpRow(job, current.href, "down", response.status, Date.now() - started, "no response", response);
       const next = new URL(location, current);
-      if (!allowedUrl(next)) return row(job, "down", null, Date.now() - started, "no response");
+      if (!allowedUrl(next)) return httpRow(job, current.href, "down", null, Date.now() - started, "no response", response);
+      if (response.body) await response.body.cancel();
       current = next;
       response = null;
     }
   } catch (error) {
     const timedOut = error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return row(job, "down", null, null, timedOut ? "timed out" : "no response");
+    return httpRow(job, current.href, "down", null, null, timedOut ? "timed out" : "no response", null, "");
   }
 
-  if (!response) return row(job, "down", null, Date.now() - started, "no response");
+  if (!response) return httpRow(job, current.href, "down", null, Date.now() - started, "no response", null, "");
   const ms = Date.now() - started;
   if ((kind === "website" || kind === "api") && codeExcluded(job, response.status)) {
-    await dropBody(response);
-    return row(job, "down", response.status, ms, "excluded");
+    return httpRow(job, current.href, "down", response.status, ms, "excluded", response);
   }
   if ((kind === "website" || kind === "api") && !codeAllowed(job, response.status)) {
-    await dropBody(response);
-    return row(job, "down", response.status, ms, "unexpected status");
+    return httpRow(job, current.href, "down", response.status, ms, "unexpected status", response);
   }
   if (!response.ok) {
-    await dropBody(response);
-    return row(job, "down", response.status, ms, "");
+    return httpRow(job, current.href, "down", response.status, ms, "", response);
   }
 
   if (kind === "api") {
     const answered = !looksLikeApi(response.headers.get("content-type"));
-    await dropBody(response);
-    if (answered) return row(job, "answered", response.status, ms, "html page");
-    return row(job, "up", response.status, ms, "");
+    if (answered) return httpRow(job, current.href, "answered", response.status, ms, "html page", response);
+    return httpRow(job, current.href, "up", response.status, ms, "", response);
   }
 
   if (kind === "keyword") {
     const phrase = String(job.phrase || "").trim().toLowerCase();
-    if (!phrase) {
-      await dropBody(response);
-      return row(job, "down", response.status, ms, "phrase missing");
-    }
-    const body = (await readLimited(response)).toLowerCase();
-    if (!body.includes(phrase)) return row(job, "down", response.status, ms, "phrase missing");
-    return row(job, "up", response.status, ms, "");
+    if (!phrase) return httpRow(job, current.href, "down", response.status, ms, "phrase missing", response, "");
+    const raw = await readLimited(response);
+    const missing = !raw.toLowerCase().includes(phrase);
+    return httpRow(job, current.href, missing ? "down" : "up", response.status, ms, missing ? "phrase missing" : "", response, raw);
   }
 
-  await dropBody(response);
-  return row(job, "up", response.status, ms, "");
+  return httpRow(job, current.href, "up", response.status, ms, "", response);
+}
+
+function portRow(job, host, port, state, ms, note) {
+  const result = row(job, state, null, ms, note);
+  if (state !== "down") return result;
+  const where = port >= 1 && port <= 65535 ? host + ":" + port : host;
+  result.request = { method: "TCP", url: where, headers: {} };
+  result.response = { status: null, headers: {}, body: "" };
+  return result;
+}
+
+async function httpRow(job, url, state, code, ms, note, response, body) {
+  const result = row(job, state, code, ms, note);
+  const keep = state === "down" || state === "answered" || (state === "up" && ms != null && ms >= 2000);
+  let text = body;
+  if (response && text === undefined && keep && textLike(response.headers.get("content-type"))) {
+    text = await readLimited(response, EXCHANGE_BODY);
+  } else if (response && text === undefined) {
+    await dropBody(response);
+    text = "";
+  }
+  if (!keep) return result;
+  result.request = {
+    method: "GET",
+    url: String(url || job.url || ""),
+    headers: { "User-Agent": "Atalaya", Accept: "*/*" },
+  };
+  result.response = {
+    status: code,
+    headers: response ? headerMap(response) : {},
+    body: String(text || "").slice(0, EXCHANGE_BODY),
+  };
+  return result;
+}
+
+function textLike(type) {
+  type = String(type || "").toLowerCase();
+  if (!type) return true;
+  return type.includes("json") || type.includes("text") || type.includes("xml") || type.includes("javascript") || type.includes("svg") || type.includes("html");
+}
+
+function headerMap(response) {
+  const headers = {};
+  let count = 0;
+  response.headers.forEach((value, key) => {
+    if (count >= 40) return;
+    const name = String(key || "").slice(0, 80);
+    if (!name || headers[name]) return;
+    headers[name] = String(value || "").slice(0, 300);
+    count += 1;
+  });
+  return headers;
 }
 
 async function dropBody(response) {
@@ -173,13 +218,14 @@ function looksLikeApi(type) {
   return false;
 }
 
-async function readLimited(response) {
+async function readLimited(response, limit) {
+  const cap = limit || BODY_LIMIT;
   if (!response.body) return "";
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
   try {
-    while (size < BODY_LIMIT) {
+    while (size < cap) {
       const step = await reader.read();
       if (step.done) break;
       size += step.value.byteLength;
@@ -188,7 +234,7 @@ async function readLimited(response) {
   } finally {
     try { await reader.cancel(); } catch { /* already done */ }
   }
-  const bytes = new Uint8Array(Math.min(size, BODY_LIMIT));
+  const bytes = new Uint8Array(Math.min(size, cap));
   let offset = 0;
   for (const chunk of chunks) {
     const take = Math.min(chunk.byteLength, bytes.length - offset);

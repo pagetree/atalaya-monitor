@@ -210,6 +210,7 @@ async function askRegion(env, origin, region, jobs) {
       ms: cleanMs(item.ms),
       note: String(item.note || "").slice(0, 120),
       probe_ip: cleanIp(payload && payload.ip),
+      exchange: cleanExchange(item),
     });
   }
   return rows;
@@ -283,13 +284,14 @@ async function recordActivity(env, write, rows, previousRows) {
       let incidentOpen = open.get(id) === true;
       for (const row of list) {
         const bad = isBad(row);
-        let kind = "";
-        if (bad && !incidentOpen) kind = "detect";
-        else if (bad && incidentOpen) kind = "confirm";
-        else if (!bad && incidentOpen) kind = "recover";
-        if (!kind) continue;
-        incidentOpen = kind !== "recover";
+        if (!bad) {
+          incidentOpen = false;
+          continue;
+        }
+        const kind = incidentOpen ? "confirm" : "detect";
+        incidentOpen = true;
         const title = activityTitle(row, kind);
+        const exchange = row.exchange || emptyExchange();
         events.push({
           monitor_id: id,
           kind,
@@ -297,15 +299,27 @@ async function recordActivity(env, write, rows, previousRows) {
           status: "",
           region: row.region,
           probe_ip: row.probe_ip || "",
+          request_url: exchange.request_url,
+          request_headers: exchange.request_headers,
+          response_status: exchange.response_status,
+          response_headers: exchange.response_headers,
+          response_body: exchange.response_body,
         });
         if (kind === "detect") notices.push({ id, title, person: people.get(id) });
       }
     }
 
     if (events.length) {
-      await write`
-        INSERT INTO incident_activity ${write(events, "monitor_id", "kind", "title", "status", "region", "probe_ip")}
-      `;
+      try {
+        await write`
+          INSERT INTO incident_activity ${write(events, "monitor_id", "kind", "title", "status", "region", "probe_ip", "request_url", "request_headers", "response_status", "response_headers", "response_body")}
+        `;
+      } catch (error) {
+        if (!missingColumn(error)) throw error;
+        await write`
+          INSERT INTO incident_activity ${write(events, "monitor_id", "kind", "title", "status", "region", "probe_ip")}
+        `;
+      }
     }
 
     const emails = [];
@@ -436,6 +450,49 @@ function cleanIp(value) {
   }
   if (ip.includes(":") && /^[0-9a-f:]+$/i.test(ip) && ip.length <= 64) return ip;
   return "";
+}
+
+function emptyExchange() {
+  return {
+    request_url: "",
+    request_headers: "",
+    response_status: null,
+    response_headers: "",
+    response_body: "",
+  };
+}
+
+function cleanExchange(item) {
+  const request = item && item.request;
+  const response = item && item.response;
+  if (!request || typeof request !== "object") return emptyExchange();
+  const method = request.method === "TCP" ? "TCP" : "GET";
+  return {
+    request_url: String(request.url || "").slice(0, 2000),
+    request_headers: JSON.stringify({
+      method,
+      headers: cleanHeaders(request.headers),
+    }),
+    response_status: cleanCode(response && response.status),
+    response_headers: JSON.stringify(cleanHeaders(response && response.headers)),
+    response_body: String(response && response.body || "").slice(0, 8000),
+  };
+}
+
+function cleanHeaders(value) {
+  const headers = {};
+  if (!value || typeof value !== "object") return headers;
+  for (const [key, raw] of Object.entries(value)) {
+    const name = String(key || "").slice(0, 80);
+    if (!name || Object.prototype.hasOwnProperty.call(headers, name)) continue;
+    if (Object.keys(headers).length >= 40) break;
+    headers[name] = String(raw ?? "").slice(0, 300);
+  }
+  return headers;
+}
+
+function missingColumn(error) {
+  return !!error && error.code === "42703";
 }
 
 function missingActivity(error) {

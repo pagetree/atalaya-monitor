@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderDetail, renderIncidentDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js';
+import { downloadableExchange, exchangePlain, render, renderDetail, renderIncidentDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
@@ -111,6 +111,12 @@ function runBulkAction(action) {
   return step();
 }
 
+function paintIncident() {
+  var y = window.scrollY;
+  renderIncidentDetail();
+  window.scrollTo(0, y);
+}
+
 function onClick(event) {
   var btn = event.target.closest('[data-action]');
   if (!btn || btn.tagName === 'SELECT') {
@@ -136,6 +142,50 @@ function onClick(event) {
   }
   var action = btn.getAttribute('data-action');
   var id = btn.getAttribute('data-id');
+
+  if (action === 'activity-pick') {
+    state.activityPick = Number(btn.getAttribute('data-pick')) || 0;
+    paintIncident();
+    return;
+  }
+
+  if (action === 'exchange-tab') {
+    var tab = btn.getAttribute('data-tab') || '';
+    if (btn.getAttribute('data-pane') === 'response') state.exchangeResponse = tab === 'headers' ? 'headers' : 'body';
+    else state.exchangeRequest = tab === 'headers' ? 'headers' : 'url';
+    paintIncident();
+    return;
+  }
+
+  if (action === 'copy-exchange') {
+    var text = exchangePlain(btn.getAttribute('data-pane') === 'response' ? 'response' : 'request');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = 'Copied';
+        setTimeout(function () {
+          if (btn.textContent === 'Copied') btn.textContent = 'Copy';
+        }, 1600);
+      }, function () {});
+    }
+    return;
+  }
+
+  if (action === 'download-response') {
+    if (!downloadableExchange()) return;
+    var body = exchangePlain('response');
+    var item = state.activityItems && state.activityItems[state.activityPick || 0];
+    var raw = item && item.response && item.response.body ? item.response.body : body;
+    var blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
+    var link = document.createElement('a');
+    var status = item && item.response && item.response.status != null ? '-' + item.response.status : '';
+    link.href = URL.createObjectURL(blob);
+    link.download = 'response' + status + '.txt';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+    return;
+  }
 
   if (action === 'bulk-more') {
     state.bulkOpen = !state.bulkOpen;

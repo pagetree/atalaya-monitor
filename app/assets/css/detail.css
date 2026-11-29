@@ -462,8 +462,97 @@
 }
 
 .activity-log li {
-  padding: 16px 0 15px;
   border-top: 1px solid #f0f0f2;
+}
+
+.activity-log-hit {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 16px 12px 15px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activity-log-hit.is-on,
+.activity-log-hit:hover {
+  background: #f6f6f4;
+}
+
+.exchange-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exchange-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: #f3f3f4;
+  border-radius: 999px;
+}
+
+.exchange-tab {
+  height: auto;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #3d3d3d;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.exchange-tab.is-on {
+  background: #141414;
+  color: #fff;
+}
+
+.exchange-well {
+  position: relative;
+  margin-top: 14px;
+  background: #171614;
+  color: #f4f0e8;
+  border-radius: 12px;
+}
+
+.exchange-well pre {
+  margin: 0;
+  padding: 16px 16px 18px;
+  max-height: 280px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.exchange-copy {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  height: auto;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f4f0e8;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .activity-log-title {
