@@ -303,22 +303,12 @@ function board_incident_cause(array $row): string
         'singapore' => 'Singapore',
         'sydney' => 'Sydney',
     ];
-    $bits = [];
-    if (array_key_exists('http_code', $row) && $row['http_code'] !== null && $row['http_code'] !== '') {
-        $bits[] = (string) (int) $row['http_code'];
-    }
-    if (array_key_exists('ms', $row) && $row['ms'] !== null && $row['ms'] !== '') {
-        $bits[] = (int) $row['ms'] . ' ms';
-    }
+    $reason = board_activity_reason($row);
     $region = (string) ($row['region'] ?? '');
-    if (isset($places[$region])) {
-        $bits[] = $places[$region];
+    if (!isset($places[$region])) {
+        return $reason;
     }
-    $note = trim((string) ($row['note'] ?? ''));
-    if ($note !== '') {
-        $bits[] = $note;
-    }
-    return $bits ? implode(', ', $bits) : 'Service down';
+    return $reason . ' in ' . $places[$region];
 }
 
 function board_incident_row(array $meta, int $started, ?int $resolved, string $cause): array

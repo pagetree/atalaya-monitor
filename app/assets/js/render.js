@@ -1,6 +1,6 @@
 import { INTERVALS, els, state } from './state.js';
 import { $, activityStamp, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
-import { loadIncidentActivity } from './storage.js?v=20261129c';
+import { loadIncidentActivity } from './storage.js?v=20261129d';
 import { ico } from './icons.js';
 import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 
@@ -769,9 +769,9 @@ export function renderAlerts() {
     html += '<td class="status" data-label="Status">' + pill + '</td>';
     html += '<td data-label="Monitor"><a class="name" href="' + esc(path) + '">' + esc(row.name) + '</a></td>';
     html += '<td data-label="Root Cause"><a class="incident-cause" href="' + esc(path) + '">' + esc(row.cause || 'Service down') + '</a></td>';
-    html += '<td class="muted" data-label="Comments">—</td>';
+    html += '<td class="muted" data-label="Comments">No comments</td>';
     html += '<td class="when" data-label="Started">' + esc(stamp(row.started)) + '</td>';
-    html += '<td class="when" data-label="Resolved">' + (ongoing ? '—' : esc(stamp(row.resolved))) + '</td>';
+    html += '<td class="when" data-label="Resolved">' + (ongoing ? 'Still open' : esc(stamp(row.resolved))) + '</td>';
     html += '<td data-label="Duration">' + esc(durationPhrase(span)) + '</td>';
     html += '<td data-label="Visibility">' + esc(visibility) + '</td>';
     html += '</tr>';
