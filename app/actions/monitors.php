@@ -76,6 +76,7 @@ function board_list(PDO $db, string $userId): array
     $excludeSql = board_has_exclude($db) ? 'exclude::text AS exclude' : "'{}'::text AS exclude";
     $stmt = $db->prepare(
         'SELECT id::text AS id, name, url, kind, phrase, port, interval_ms, regions::text AS regions, notify, paused, '
+        . '(EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms, '
         . $excludeSql
         . ' FROM monitors WHERE user_id = :user_id ORDER BY created_at ASC'
     );
@@ -184,6 +185,7 @@ function board_list(PDO $db, string $userId): array
             'regions' => board_pg_array($row['regions']),
             'notify' => 'email',
             'paused' => board_flag($row['paused']),
+            'createdAt' => (int) $row['created_at_ms'],
             'last' => board_worst($latest[$id] ?? []),
             'spots' => board_spots($latest[$id] ?? []),
             'samples' => $samples[$id] ?? [],

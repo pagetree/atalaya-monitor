@@ -70,6 +70,26 @@ function streakText(m) {
   return word + ' ' + durationPhrase(span);
 }
 
+function monitorLifetimeUpText(m) {
+  var start = Number(m && m.createdAt);
+  if (!isFinite(start) || start <= 0) {
+    var samples = m && Array.isArray(m.samples) ? m.samples : [];
+    if (samples.length) start = samples[0].at;
+    else if (m && m.last && m.last.at) start = m.last.at;
+  }
+  if (!isFinite(start) || start <= 0) return 'Up under 1 hour';
+  var span = Date.now() - start;
+  if (span < 0) span = 0;
+  var hoursTotal = Math.floor(span / 3600000);
+  var days = Math.floor(hoursTotal / 24);
+  var hours = hoursTotal % 24;
+  if (days < 1 && hours < 1) return 'Up under 1 hour';
+  var parts = [];
+  if (days) parts.push(days + (days === 1 ? ' day' : ' days'));
+  if (hours || !days) parts.push(hours + (hours === 1 ? ' hour' : ' hours'));
+  return 'Up ' + parts.join(' ');
+}
+
 function barsHtml(m) {
   var samples = (m.samples || []).slice(-32);
   var html = '';
@@ -163,7 +183,7 @@ export function renderRows() {
       html += '<p class="monitor-meta">';
       html += '<span class="monitor-type-badge">' + kindLabel(m.kind) + '</span>';
       if (custom) html += '<a class="monitor-host" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(m.url) + '</a>';
-      html += '<span class="monitor-streak">' + esc(streakText(m)) + '</span>';
+      html += '<span class="monitor-streak">' + esc(monitorLifetimeUpText(m)) + '</span>';
       html += '</p></div>';
       html += '<div class="monitor-side">';
       if (editing) {

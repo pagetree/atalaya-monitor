@@ -213,11 +213,18 @@ export function normalizeMonitor(m) {
     regions: cleanRegions(m.regions),
     notify: m.notify === 'email' ? 'email' : 'email',
     paused: Boolean(m.paused),
+    createdAt: createdAtFrom(m),
     last: normalizeLast(m.last),
     spots: spotsFrom(m.spots),
     samples: normalizeSamples(m.samples),
     checks: checksFrom(m.checks)
   };
+}
+
+function createdAtFrom(monitor) {
+  var created = Number(monitor && monitor.createdAt);
+  if (!isFinite(created) || created <= 0) return 0;
+  return created;
 }
 
 function spotsFrom(list) {
