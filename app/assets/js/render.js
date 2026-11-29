@@ -879,31 +879,49 @@ function incidentEvents(incident) {
   return items;
 }
 
+function rememberRegion(map, region, tone, at, meta) {
+  if (!region || (tone !== 'down' && tone !== 'slow')) return;
+  var prev = map[region];
+  if (prev && prev.tone === 'down' && tone !== 'down') return;
+  if (prev && prev.tone === tone && prev.at <= at) return;
+  map[region] = { region: region, tone: tone, at: at, meta: meta };
+}
+
 function incidentRegions(incident, events) {
   var map = {};
   var i;
   for (i = 0; i < events.length; i += 1) {
-    var region = events[i].region;
-    if (!region) continue;
-    var tone = sampleTone(events[i]);
-    if (!map[region] || tone === 'down' || (tone === 'slow' && map[region].tone !== 'down')) {
-      map[region] = { region: region, tone: tone, at: events[i].at, entry: events[i] };
+    var entry = events[i];
+    rememberRegion(map, entry.region, sampleTone(entry), entry.at, detailText(entry) || stamp(entry.at));
+  }
+  if (state.activityKey === activityKey(incident) && state.activityItems) {
+    for (i = 0; i < state.activityItems.length; i += 1) {
+      var item = state.activityItems[i];
+      if (!item || !item.region || item.status) continue;
+      var slow = item.title && item.title.indexOf('Slow response') === 0;
+      var reason = item.title || '';
+      var cut = reason.indexOf(' detected by ');
+      if (cut < 0) cut = reason.indexOf(' confirmed by ');
+      if (cut > 0) reason = reason.slice(0, cut);
+      if (item.response && item.response.status != null) reason = String(item.response.status);
+      rememberRegion(map, item.region, slow ? 'slow' : 'down', item.at, reason || stamp(item.at));
     }
   }
-  var ids = incident.regions && incident.regions.length ? incident.regions.slice() : Object.keys(map);
-  if (!ids.length) ids = Object.keys(map);
   var rows = [];
-  for (i = 0; i < ids.length; i += 1) {
-    var id = ids[i];
+  var id;
+  for (id in map) {
+    if (!Object.prototype.hasOwnProperty.call(map, id)) continue;
     var hit = map[id];
     rows.push({
       id: id,
       label: PLACES[id] || id,
-      tone: hit ? hit.tone : 'empty',
-      word: hit ? (hit.tone === 'down' ? 'Down' : hit.tone === 'slow' ? 'Slow' : hit.tone === 'up' ? 'Up' : 'Waiting') : 'No check',
-      meta: hit ? (detailText(hit.entry) || stamp(hit.at)) : 'No check in this window'
+      tone: hit.tone,
+      word: hit.tone === 'slow' ? 'Slow' : 'Down',
+      meta: hit.meta,
+      at: hit.at
     });
   }
+  rows.sort(function (a, b) { return a.at - b.at; });
   return rows;
 }
 
@@ -1108,7 +1126,7 @@ export function renderIncidentDetail() {
   html += '</div>';
   html += '<article class="detail-card detail-regions"><p class="detail-kicker">Regions</p>';
   if (!regions.length) {
-    html += '<div class="detail-clear"><p class="detail-clear-title">No region data</p><p>Checks in this window did not include a region.</p></div>';
+    html += '<p class="detail-quiet">' + (state.activityItems ? 'No region reported this incident.' : 'Loading regions.') + '</p>';
   } else {
     html += '<ul>';
     for (i = 0; i < regions.length; i += 1) {

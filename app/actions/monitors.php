@@ -1131,6 +1131,7 @@ function board_activity_merge(array $farmed, array $synth): array
             'at' => (int) $row['at'],
             'title' => (string) $row['title'],
             'status' => (string) $row['status'],
+            'region' => (string) ($row['region'] ?? ''),
             'request' => $row['request'] ?? null,
             'response' => $row['response'] ?? null,
         ];
