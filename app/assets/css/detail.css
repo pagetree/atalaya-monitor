@@ -354,6 +354,70 @@
   color: #3d3d3d;
 }
 
+.detail-regions.incident-regions ul {
+  display: flex;
+  flex-wrap: nowrap;
+}
+
+.detail-regions.incident-regions li {
+  flex: 1 1 0;
+  width: 0;
+}
+
+.incident-region-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.incident-region-place {
+  margin: 0;
+  color: #141414;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.incident-region-place span {
+  display: block;
+  margin-top: 4px;
+  color: #6a6a70;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.incident-region-state {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.incident-region-state.is-down {
+  color: #9b1b1b;
+}
+
+.incident-region-state.is-slow {
+  color: #c2410c;
+}
+
+.incident-region-story {
+  margin: 12px 0 0;
+  color: #141414;
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+
+.incident-region-when {
+  margin: 10px 0 0;
+  color: #6a6a70;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .detail-incidents {
   margin-top: 14px;
 }

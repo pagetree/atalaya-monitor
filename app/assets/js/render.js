@@ -12,6 +12,19 @@ function kindLabel(kind) {
 }
 
 var PLACES = { frankfurt: 'Frankfurt', capetown: 'Cape Town', singapore: 'Singapore', sydney: 'Sydney' };
+var PLACE_ZONE = { frankfurt: 'Germany', capetown: 'South Africa', singapore: 'Asia', sydney: 'Australia' };
+var HTTP_REASON = {
+  400: '400 Bad Request',
+  401: '401 Unauthorized',
+  403: '403 Forbidden',
+  404: '404 Not Found',
+  408: '408 Request Timeout',
+  429: '429 Too Many Requests',
+  500: '500 Internal Server Error',
+  502: '502 Bad Gateway',
+  503: '503 Service Unavailable',
+  504: '504 Gateway Timeout'
+};
 
 function detailText(item) {
   if (!item) return '';
@@ -879,12 +892,69 @@ function incidentEvents(incident) {
   return items;
 }
 
-function rememberRegion(map, region, tone, at, meta) {
+function fillRegionFacts(target, facts) {
+  if (target.code == null && facts.code != null) target.code = facts.code;
+  if (target.ms == null && facts.ms != null) target.ms = facts.ms;
+  if (!target.note && facts.note) target.note = facts.note;
+  if (!target.reason && facts.reason) target.reason = facts.reason;
+}
+
+function rememberRegion(map, region, tone, at, facts) {
   if (!region || (tone !== 'down' && tone !== 'slow')) return;
+  facts = facts || {};
   var prev = map[region];
-  if (prev && prev.tone === 'down' && tone !== 'down') return;
-  if (prev && prev.tone === tone && prev.at <= at) return;
-  map[region] = { region: region, tone: tone, at: at, meta: meta };
+  if (!prev) {
+    map[region] = { region: region, tone: tone, at: at, code: facts.code, ms: facts.ms, note: facts.note || '', reason: facts.reason || '' };
+    return;
+  }
+  var worse = tone === 'down' && prev.tone !== 'down';
+  var earlier = at < prev.at;
+  if (worse || (earlier && tone === prev.tone)) {
+    var next = {
+      region: region,
+      tone: worse ? 'down' : prev.tone,
+      at: earlier ? at : prev.at,
+      code: facts.code != null ? facts.code : prev.code,
+      ms: facts.ms != null ? facts.ms : prev.ms,
+      note: facts.note || prev.note || '',
+      reason: facts.reason || prev.reason || ''
+    };
+    if (facts.code == null) next.code = prev.code;
+    if (facts.ms == null) next.ms = prev.ms;
+    map[region] = next;
+    return;
+  }
+  fillRegionFacts(prev, facts);
+}
+
+function regionTook(ms) {
+  if (ms == null) return '';
+  if (ms >= 1000) {
+    var sec = Math.round(ms / 100) / 10;
+    return (sec % 1 === 0 ? String(sec) : sec.toFixed(1)) + ' s';
+  }
+  return ms + ' ms';
+}
+
+function regionStory(hit) {
+  var took = regionTook(hit.ms);
+  if (hit.tone === 'slow') {
+    if (hit.code != null && took) return 'HTTP ' + hit.code + ' came back in ' + took + ', past the 2 second warning.';
+    if (hit.code != null) return 'HTTP ' + hit.code + ' came back past the 2 second warning.';
+    if (took) return 'The reply took ' + took + ', past the 2 second warning.';
+    return 'The reply was past the 2 second warning.';
+  }
+  if (hit.note === 'timed out') return 'The request timed out before a reply.';
+  if (hit.note === 'no response') return 'No reply came back from this region.';
+  if (hit.note === 'closed') return 'The port did not open.';
+  if (hit.note === 'phrase missing') return 'The page loaded, but the keyword was missing.';
+  if (hit.note === 'excluded') return 'The status code is on the exclude list.';
+  if (hit.code != null) {
+    var named = HTTP_REASON[hit.code] || ('HTTP ' + hit.code);
+    return took ? named + '. The reply took ' + took + '.' : named + '.';
+  }
+  if (hit.reason && hit.reason !== 'Slow response') return hit.reason + '.';
+  return 'This region reported the incident.';
 }
 
 function incidentRegions(incident, events) {
@@ -892,7 +962,11 @@ function incidentRegions(incident, events) {
   var i;
   for (i = 0; i < events.length; i += 1) {
     var entry = events[i];
-    rememberRegion(map, entry.region, sampleTone(entry), entry.at, detailText(entry) || stamp(entry.at));
+    rememberRegion(map, entry.region, sampleTone(entry), entry.at, {
+      code: entry.code,
+      ms: entry.ms,
+      note: entry.note || ''
+    });
   }
   if (state.activityKey === activityKey(incident) && state.activityItems) {
     for (i = 0; i < state.activityItems.length; i += 1) {
@@ -903,8 +977,10 @@ function incidentRegions(incident, events) {
       var cut = reason.indexOf(' detected by ');
       if (cut < 0) cut = reason.indexOf(' confirmed by ');
       if (cut > 0) reason = reason.slice(0, cut);
-      if (item.response && item.response.status != null) reason = String(item.response.status);
-      rememberRegion(map, item.region, slow ? 'slow' : 'down', item.at, reason || stamp(item.at));
+      rememberRegion(map, item.region, slow ? 'slow' : 'down', item.at, {
+        code: item.response && item.response.status != null ? item.response.status : null,
+        reason: reason
+      });
     }
   }
   var rows = [];
@@ -915,9 +991,11 @@ function incidentRegions(incident, events) {
     rows.push({
       id: id,
       label: PLACES[id] || id,
+      zone: PLACE_ZONE[id] || '',
       tone: hit.tone,
       word: hit.tone === 'slow' ? 'Slow' : 'Down',
-      meta: hit.meta,
+      story: regionStory(hit),
+      when: activityStamp(hit.at),
       at: hit.at
     });
   }
@@ -1124,17 +1202,20 @@ export function renderIncidentDetail() {
   html += '<article class="detail-card"><p class="detail-kicker">Status</p><p class="detail-figure ' + (ongoing ? 'is-down' : 'is-up') + '">' + (ongoing ? 'Ongoing' : 'Resolved') + '</p><p class="detail-note">Started ' + esc(stamp(incident.started)) + (ongoing ? '' : '. Resolved ' + esc(stamp(incident.resolved))) + '</p></article>';
   html += '<article class="detail-card"><p class="detail-kicker">Duration</p><p class="detail-figure">' + esc(durationExact(span)) + '</p><p class="detail-note">' + esc(durationPhrase(span)) + (ongoing ? ' so far' : ' total') + '</p></article>';
   html += '</div>';
-  html += '<article class="detail-card detail-regions"><p class="detail-kicker">Regions</p>';
+  html += '<article class="detail-card detail-regions incident-regions"><p class="detail-kicker">Regions</p>';
   if (!regions.length) {
     html += '<p class="detail-quiet">' + (state.activityItems ? 'No region reported this incident.' : 'Loading regions.') + '</p>';
   } else {
     html += '<ul>';
     for (i = 0; i < regions.length; i += 1) {
       var region = regions[i];
-      var regionTone = region.tone === 'up' ? 'is-up' : region.tone === 'down' ? 'is-down' : region.tone === 'slow' ? 'is-slow' : 'is-wait';
-      html += '<li><span class="detail-region">' + esc(region.label) + '</span>';
-      html += '<span class="detail-region-state ' + regionTone + '">' + esc(region.word) + '</span>';
-      html += '<span class="detail-region-ms">' + esc(region.meta) + '</span></li>';
+      var regionTone = region.tone === 'down' ? 'is-down' : 'is-slow';
+      html += '<li class="incident-region">';
+      html += '<div class="incident-region-top"><p class="incident-region-place">' + esc(region.label);
+      if (region.zone) html += '<span>' + esc(region.zone) + '</span>';
+      html += '</p><p class="incident-region-state ' + regionTone + '">' + esc(region.word) + '</p></div>';
+      html += '<p class="incident-region-story">' + esc(region.story) + '</p>';
+      html += '<p class="incident-region-when">' + esc(region.when) + '</p></li>';
     }
     html += '</ul>';
   }
