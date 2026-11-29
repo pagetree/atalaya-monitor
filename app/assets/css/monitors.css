@@ -48,6 +48,25 @@
   border-color: #f3e0c2;
 }
 
+.monitor-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.monitor-check {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: #141414;
+  cursor: pointer;
+}
+
+#monitors-title .monitor-check {
+  margin-right: 2px;
+}
+
 .monitor-pip {
   width: 20px;
   height: 20px;

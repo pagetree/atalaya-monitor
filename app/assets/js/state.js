@@ -21,6 +21,7 @@ export var state = {
   pendingRemove: null,
   editId: null,
   moreId: null,
+  selected: {},
   returnFocus: null
 };
 

@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderDetail, renderRows, renderStatus } from './render.js';
+import { render, renderDetail, renderRows, renderStatus, syncSelectAll } from './render.js';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
@@ -464,6 +464,28 @@ export function init() {
   }
 
   document.addEventListener('click', onClick);
+  document.addEventListener('change', function (event) {
+    var target = event.target;
+    if (!target || !target.classList || !target.classList.contains('monitor-check')) return;
+    if (target.id === 'check-all') {
+      var rows = els.rows ? els.rows.querySelectorAll('.monitor-check[data-id]') : [];
+      var on = target.checked;
+      var i;
+      for (i = 0; i < rows.length; i += 1) {
+        var id = rows[i].getAttribute('data-id');
+        rows[i].checked = on;
+        if (on) state.selected[id] = true;
+        else delete state.selected[id];
+      }
+      target.indeterminate = false;
+      return;
+    }
+    var rowId = target.getAttribute('data-id');
+    if (!rowId) return;
+    if (target.checked) state.selected[rowId] = true;
+    else delete state.selected[rowId];
+    syncSelectAll();
+  });
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
     if (!els.clearAsk.hidden) {

@@ -194,8 +194,12 @@ export function renderRows() {
         var live = sampleTone(m.last);
         if (live === 'down' || live === 'slow') cardTone = ' is-' + live;
       }
+      var checked = state.selected[m.id] ? ' checked' : '';
       html += '<article class="monitor-card' + cardTone + (editing ? ' is-editing' : '') + '" data-href="#monitor/' + encodeURIComponent(m.id) + '">';
+      html += '<span class="monitor-lead">';
+      html += '<input type="checkbox" class="monitor-check" id="check-' + esc(m.id) + '" data-id="' + esc(m.id) + '" aria-label="Select ' + esc(title) + '"' + checked + '>';
       html += '<span class="monitor-pip ' + pipClass(m) + '" aria-hidden="true"></span>';
+      html += '</span>';
       html += '<div class="monitor-id">';
       html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="#monitor/' + encodeURIComponent(m.id) + '">' + star + esc(title) + '</a>';
       html += '<p class="monitor-meta">';
@@ -231,10 +235,26 @@ export function renderRows() {
   }
 
   els.rows.innerHTML = html;
+  syncSelectAll();
   if (focusId && (focusId.indexOf('edit-name-') === 0 || focusId.indexOf('check-') === 0 || focusId.indexOf('pause-') === 0 || focusId.indexOf('remove-') === 0 || focusId.indexOf('more-') === 0)) {
     var again = $(focusId);
     if (again) again.focus();
   }
+}
+
+export function syncSelectAll() {
+  var box = $('check-all');
+  if (!box) return;
+  var rows = displayList();
+  var total = rows.length;
+  var n = 0;
+  var i;
+  for (i = 0; i < rows.length; i += 1) {
+    if (state.selected[rows[i].m.id]) n += 1;
+  }
+  box.checked = total > 0 && n === total;
+  box.indeterminate = n > 0 && n < total;
+  box.disabled = total === 0;
 }
 
 export function renderRecent() {
