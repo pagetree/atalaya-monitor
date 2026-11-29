@@ -210,20 +210,11 @@ td select {
   box-shadow: inset 3px 0 0 #9a9a9a;
 }
 
-.data-sheet .sheet tr.incident-row.is-up:hover td {
-  background: #ebf6ee;
-}
-
-.data-sheet .sheet tr.incident-row.is-slow:hover td {
-  background: #fff3e8;
-}
-
-.data-sheet .sheet tr.incident-row.is-down:hover td {
-  background: #fff0f0;
-}
-
-.data-sheet .sheet tr.incident-row.is-wait:hover td {
-  background: #f3f3f3;
+.data-sheet .sheet tr.incident-row.tone-row td,
+.data-sheet .sheet tr.incident-row.tone-row td:first-child,
+.data-sheet .sheet tr.incident-row.tone-row:hover td {
+  background: transparent;
+  box-shadow: none;
 }
 
 .data-sheet .sheet .when {

@@ -180,6 +180,14 @@
     box-shadow: inset 3px 0 0 #9a9a9a;
   }
 
+  .data-sheet .sheet tr.incident-row.tone-row.is-up,
+  .data-sheet .sheet tr.incident-row.tone-row.is-slow,
+  .data-sheet .sheet tr.incident-row.tone-row.is-down,
+  .data-sheet .sheet tr.incident-row.tone-row.is-wait {
+    background: transparent;
+    box-shadow: none;
+  }
+
   .data-sheet .sheet tr.tone-row td {
     background: transparent;
     box-shadow: none;
