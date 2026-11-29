@@ -4,7 +4,7 @@
       <div class="identity-grid">
         <label class="identity-address">
           <span class="lab">Address</span>
-          <input name="url" type="url" inputmode="url" maxlength="2000" spellcheck="false" placeholder="https://" autocomplete="url" required>
+          <input name="url" type="url" inputmode="url" maxlength="2000" spellcheck="false" placeholder="http:// or https://" autocomplete="url" required>
         </label>
         <label class="identity-name">
           <span class="lab">Name</span>
@@ -23,12 +23,12 @@
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="website" checked>
             <span class="every-main">Website</span>
-            <span class="every-sub">A 2xx reply counts as up.</span>
+            <span class="every-sub">A 2xx reply counts as up, unless you set success codes.</span>
           </label>
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="api">
             <span class="every-main">API</span>
-            <span class="every-sub">A web page reply is a warning.</span>
+            <span class="every-sub">Set your success codes. A web page reply is a warning.</span>
           </label>
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="keyword">
@@ -45,6 +45,10 @@
       <label class="phrase-field" id="exclude-field">
         <span class="lab">Excluded codes</span>
         <input name="exclude" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="404, 503" spellcheck="false">
+      </label>
+      <label class="phrase-field" id="success-field">
+        <span class="lab">Success codes</span>
+        <input name="success" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="200, 201" spellcheck="false">
       </label>
       <label class="phrase-field" id="phrase-field" hidden>
         <span class="lab">Phrase</span>

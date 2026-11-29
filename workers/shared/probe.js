@@ -116,6 +116,10 @@ async function probeHttp(job) {
     await dropBody(response);
     return row(job, "down", response.status, ms, "excluded");
   }
+  if ((kind === "website" || kind === "api") && !codeAllowed(job, response.status)) {
+    await dropBody(response);
+    return row(job, "down", response.status, ms, "unexpected status");
+  }
   if (!response.ok) {
     await dropBody(response);
     return row(job, "down", response.status, ms, "");
@@ -152,6 +156,13 @@ async function dropBody(response) {
 function codeExcluded(job, status) {
   const list = Array.isArray(job.exclude) ? job.exclude : [];
   return list.some((code) => Number(code) === status);
+}
+
+function codeAllowed(job, status) {
+  const list = Array.isArray(job.success) ? job.success : [];
+  const picked = list.filter((code) => Number.isInteger(Number(code)) && Number(code) >= 100 && Number(code) <= 599);
+  if (!picked.length) return status >= 200 && status < 300;
+  return picked.some((code) => Number(code) === status);
 }
 
 function looksLikeApi(type) {

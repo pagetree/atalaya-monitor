@@ -59,6 +59,14 @@ export function cleanKind(value) {
 }
 
 export function parseExclude(raw) {
+  return parseStatusCodes(raw);
+}
+
+export function parseSuccess(raw) {
+  return parseStatusCodes(raw);
+}
+
+function parseStatusCodes(raw) {
   var text = String(raw || '').trim();
   if (!text) return [];
   var parts = text.split(/[\s,]+/);

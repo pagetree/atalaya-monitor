@@ -71,13 +71,27 @@ function board_has_exclude(PDO $db): bool
     return $known;
 }
 
+function board_has_success(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'monitors' AND column_name = 'success_codes'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
 function board_list(PDO $db, string $userId): array
 {
     $excludeSql = board_has_exclude($db) ? 'exclude::text AS exclude' : "'{}'::text AS exclude";
+    $successSql = board_has_success($db) ? 'success_codes::text AS success_codes' : "'{}'::text AS success_codes";
     $stmt = $db->prepare(
         'SELECT id::text AS id, name, url, kind, phrase, port, interval_ms, regions::text AS regions, notify, paused, '
         . '(EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms, '
         . $excludeSql
+        . ', '
+        . $successSql
         . ' FROM monitors WHERE user_id = :user_id ORDER BY created_at ASC'
     );
     $stmt->execute(['user_id' => $userId]);
@@ -180,6 +194,7 @@ function board_list(PDO $db, string $userId): array
             'kind' => $row['kind'],
             'phrase' => $row['phrase'],
             'exclude' => array_map('intval', board_pg_array($row['exclude'])),
+            'success' => array_map('intval', board_pg_array($row['success_codes'])),
             'port' => (int) $row['port'],
             'interval' => (int) $row['interval_ms'],
             'regions' => board_pg_array($row['regions']),
@@ -284,11 +299,31 @@ function board_create(PDO $db, string $userId, array $body): never
 
     $fields = board_fields($body);
     $hasExclude = board_has_exclude($db);
+    $hasSuccess = board_has_success($db);
     if ($fields['exclude'] && !$hasExclude) {
         board_out(['ok' => false, 'error' => 'Excluded codes need the latest database update.'], 409);
     }
+    if ($fields['success'] && !$hasSuccess) {
+        board_out(['ok' => false, 'error' => 'Success codes need the latest database update.'], 409);
+    }
 
-    if ($hasExclude) {
+    if ($hasExclude && $hasSuccess) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude, success_codes)
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]), CAST(:success_codes AS integer[]))';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'exclude' => board_pg_ints($fields['exclude']),
+            'success_codes' => board_pg_ints($fields['success']),
+        ];
+    } elseif ($hasExclude) {
         $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, exclude)
                 VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:exclude AS integer[]))';
         $params = [
@@ -302,6 +337,21 @@ function board_create(PDO $db, string $userId, array $body): never
             'regions' => board_pg_text($fields['regions']),
             'notify' => 'email',
             'exclude' => board_pg_ints($fields['exclude']),
+        ];
+    } elseif ($hasSuccess) {
+        $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify, success_codes)
+                VALUES (:user_id, :name, :url, :kind, :phrase, :port, :interval_ms, CAST(:regions AS text[]), :notify, CAST(:success_codes AS integer[]))';
+        $params = [
+            'user_id' => $userId,
+            'name' => $fields['name'],
+            'url' => $fields['url'],
+            'kind' => $fields['kind'],
+            'phrase' => $fields['phrase'],
+            'port' => $fields['port'],
+            'interval_ms' => $fields['interval'],
+            'regions' => board_pg_text($fields['regions']),
+            'notify' => 'email',
+            'success_codes' => board_pg_ints($fields['success']),
         ];
     } else {
         $sql = 'INSERT INTO monitors (user_id, name, url, kind, phrase, port, interval_ms, regions, notify)
@@ -417,6 +467,7 @@ function board_fields(array $body): array
     $phrase = '';
     $port = 0;
     $exclude = [];
+    $success = [];
     $url = trim((string) ($body['url'] ?? ''));
 
     if ($kind === 'port') {
@@ -447,6 +498,10 @@ function board_fields(array $body): array
         if ($exclude === null) {
             board_out(['ok' => false, 'error' => 'Enter status codes from 100 to 599, separated by commas.'], 400);
         }
+        $success = board_exclude($body['success'] ?? []);
+        if ($success === null) {
+            board_out(['ok' => false, 'error' => 'Enter success codes from 100 to 599, separated by commas.'], 400);
+        }
     }
 
     $name = board_clip((string) ($body['name'] ?? ''), 80);
@@ -463,6 +518,7 @@ function board_fields(array $body): array
         'interval' => $interval,
         'regions' => $regions,
         'exclude' => $exclude,
+        'success' => $success,
     ];
 }
 

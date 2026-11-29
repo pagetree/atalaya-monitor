@@ -1,5 +1,5 @@
 import { els, state } from './state.js';
-import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseUrl, portUrl } from './util.js';
+import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
 import { render, renderDetail, renderRows, renderStatus } from './render.js';
 
@@ -212,11 +212,18 @@ function onAdd(event) {
     return;
   }
   var exclude = [];
+  var success = [];
   if (kind === 'website' || kind === 'api') {
     exclude = parseExclude(form.exclude ? form.exclude.value : '');
     if (exclude === null) {
       setFormError('Enter status codes from 100 to 599, separated by commas.');
       if (form.exclude) form.exclude.focus();
+      return;
+    }
+    success = parseSuccess(form.success ? form.success.value : '');
+    if (success === null) {
+      setFormError('Enter success codes from 100 to 599, separated by commas.');
+      if (form.success) form.success.focus();
       return;
     }
   }
@@ -230,6 +237,7 @@ function onAdd(event) {
     kind: kind,
     phrase: kind === 'keyword' ? phrase : '',
     exclude: exclude,
+    success: success,
     port: kind === 'port' ? port : 0,
     interval: interval,
     regions: regions
@@ -246,6 +254,7 @@ function onAdd(event) {
     form.url.value = '';
     if (form.phrase) form.phrase.value = '';
     if (form.exclude) form.exclude.value = '';
+    if (form.success) form.success.value = '';
     if (form.port) form.port.value = '';
     if (location.hash === '#add') location.hash = 'monitors';
     return loadBoard().then(render);
@@ -345,11 +354,13 @@ export function init() {
     var phrase = $('phrase-field');
     var port = $('port-field');
     var exclude = $('exclude-field');
+    var success = $('success-field');
     var address = els.form.url;
     if (phrase) phrase.hidden = kind !== 'keyword';
     if (port) port.hidden = kind !== 'port';
     if (exclude) exclude.hidden = kind !== 'website' && kind !== 'api';
-    if (address) address.placeholder = kind === 'port' ? 'example.com' : 'https://';
+    if (success) success.hidden = kind !== 'website' && kind !== 'api';
+    if (address) address.placeholder = kind === 'port' ? 'example.com' : 'http:// or https://';
   }
 
   els.form.addEventListener('change', function (event) {

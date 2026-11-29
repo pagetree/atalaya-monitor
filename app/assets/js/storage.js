@@ -161,6 +161,7 @@ export function importLocal() {
       kind: monitor && monitor.kind,
       phrase: monitor && monitor.phrase,
       exclude: monitor && monitor.exclude,
+      success: monitor && monitor.success,
       port: monitor && monitor.port,
       interval: monitor && monitor.interval,
       regions: monitor && monitor.regions

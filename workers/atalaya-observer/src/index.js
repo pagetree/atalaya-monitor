@@ -92,8 +92,9 @@ function openDb(env) {
 
 function selectDue(sql, withExclude) {
   const exclude = withExclude ? sql`m.exclude` : sql`NULL`;
+  const successCodes = withExclude ? sql`m.success_codes` : sql`NULL`;
   return sql`
-    SELECT m.id, m.url, m.kind, m.phrase, m.port, ${exclude} AS exclude, u.region
+    SELECT m.id, m.url, m.kind, m.phrase, m.port, ${exclude} AS exclude, ${successCodes} AS success_codes, u.region
     FROM monitors m
     CROSS JOIN LATERAL unnest(m.regions) AS u(region)
     WHERE m.paused = FALSE
@@ -117,7 +118,8 @@ function selectDue(sql, withExclude) {
 
 function missingExclude(error) {
   if (!error || error.code !== "42703") return false;
-  return String(error.message || "").includes("exclude");
+  const message = String(error.message || "");
+  return message.includes("exclude") || message.includes("success_codes");
 }
 
 function missingTable(error) {
@@ -177,6 +179,7 @@ async function askRegion(env, origin, region, jobs) {
         phrase: job.phrase || "",
         port: Number(job.port) || 0,
         exclude: cleanExclude(job.exclude),
+        success: cleanExclude(job.success_codes),
       })),
     }),
     signal: AbortSignal.timeout(25000),

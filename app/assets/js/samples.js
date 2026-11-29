@@ -1,5 +1,5 @@
 import { INTERVALS, STATES, state } from './state.js';
-import { cleanInterval, cleanKind, cleanPeriod, cleanPort, cleanRegions, hostFrom, parseExclude, parseUrl } from './util.js';
+import { cleanInterval, cleanKind, cleanPeriod, cleanPort, cleanRegions, hostFrom, parseExclude, parseSuccess, parseUrl } from './util.js';
 
 export function normalizeSamples(list) {
   if (!Array.isArray(list)) return [];
@@ -190,9 +190,12 @@ export function normalizeMonitor(m) {
   var phrase = typeof m.phrase === 'string' ? m.phrase.trim().slice(0, 120) : '';
   if (kind !== 'keyword') phrase = '';
   var exclude = [];
+  var success = [];
   if (kind === 'website' || kind === 'api') {
     var parsedExclude = parseExclude(Array.isArray(m.exclude) ? m.exclude.join(',') : '');
+    var parsedSuccess = parseSuccess(Array.isArray(m.success) ? m.success.join(',') : '');
     exclude = parsedExclude || [];
+    success = parsedSuccess || [];
   }
   var port = 0;
   if (kind === 'port') {
@@ -208,6 +211,7 @@ export function normalizeMonitor(m) {
     kind: kind,
     phrase: phrase,
     exclude: exclude,
+    success: success,
     port: port,
     interval: cleanInterval(Number(m.interval)),
     regions: cleanRegions(m.regions),
