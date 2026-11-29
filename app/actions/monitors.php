@@ -269,7 +269,45 @@ function board_list(PDO $db, string $userId): array
 
     usort($groups, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
-    return ['ok' => true, 'monitors' => $monitors, 'groups' => $groups, 'log' => $log, 'statusPublic' => board_status_public($db, $userId)];
+    return [
+        'ok' => true,
+        'monitors' => $monitors,
+        'groups' => $groups,
+        'log' => $log,
+        'statusPublic' => board_status_public($db, $userId),
+        'monitorsLimit' => board_monitors_limit($db, $userId),
+    ];
+}
+
+function board_has_monitors_limit(PDO $db): bool
+{
+    static $known = null;
+    if ($known !== null) {
+        return $known;
+    }
+    $stmt = $db->query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'monitors_limit'");
+    $known = (bool) $stmt->fetchColumn();
+    return $known;
+}
+
+function board_monitors_limit(PDO $db, string $userId): int
+{
+    if (!board_has_monitors_limit($db)) {
+        return 50;
+    }
+    $stmt = $db->prepare(
+        'SELECT monitors_limit
+         FROM users
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $stmt->execute(['id' => $userId]);
+    $value = $stmt->fetchColumn();
+    if ($value === false) {
+        return 50;
+    }
+    $limit = (int) $value;
+    return $limit > 0 ? $limit : 50;
 }
 
 function board_has_status_public(PDO $db): bool
@@ -352,10 +390,11 @@ function board_worst(array $rows): ?array
 
 function board_create(PDO $db, string $userId, array $body): never
 {
+    $limit = board_monitors_limit($db, $userId);
     $count = $db->prepare('SELECT COUNT(*) FROM monitors WHERE user_id = :user_id');
     $count->execute(['user_id' => $userId]);
-    if ((int) $count->fetchColumn() >= 50) {
-        board_out(['ok' => false, 'error' => 'You can watch up to 50 monitors.'], 400);
+    if ((int) $count->fetchColumn() >= $limit) {
+        board_out(['ok' => false, 'error' => 'You can watch up to ' . $limit . ' monitors.'], 400);
     }
 
     $fields = board_fields($body);

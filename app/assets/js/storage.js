@@ -75,6 +75,8 @@ function applyBoard(data) {
   state.groups = groups;
   state.log = log;
   state.statusPublic = !!(data && data.statusPublic);
+  var limit = Number(data && data.monitorsLimit);
+  state.monitorsLimit = isFinite(limit) && limit > 0 ? Math.floor(limit) : 50;
   state.boardReady = true;
 }
 

@@ -157,7 +157,9 @@ function pillFor(monitor) {
 
 export function renderSummary() {
   if (els.logStatus) els.logStatus.hidden = true;
-  els.count.textContent = 'Monitors (' + state.monitors.length + ')';
+  var limit = Number(state.monitorsLimit);
+  if (!isFinite(limit) || limit <= 0) limit = 50;
+  els.count.textContent = 'Monitors (' + state.monitors.length + ' / ' + Math.floor(limit) + ')';
 }
 
 export function renderRows() {

@@ -14,6 +14,7 @@ export var state = {
   log: [],
   settings: { interval: 300000, period: 24 },
   statusPublic: null,
+  monitorsLimit: 50,
   boardReady: false,
   filter: '',
   saving: false,

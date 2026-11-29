@@ -283,6 +283,12 @@ function onAdd(event) {
     }
   }
   if (state.saving) return;
+  var limit = Number(state.monitorsLimit);
+  if (!isFinite(limit) || limit <= 0) limit = 50;
+  if (state.monitors.length >= limit) {
+    setFormError('You can watch up to ' + Math.floor(limit) + ' monitors.');
+    return;
+  }
   var name = form.name.value.trim().slice(0, 80);
   var favorite = !!(form.favorite && form.favorite.checked);
   var interval = cleanInterval(Number(form.interval.value));
@@ -398,6 +404,15 @@ function syncView() {
   $('view-settings').hidden = page !== 'settings';
   $('view-alerts').hidden = page !== 'alerts';
   $('view-status').hidden = page !== 'status';
+  if (page === 'add') {
+    var limit = Number(state.monitorsLimit);
+    if (!isFinite(limit) || limit <= 0) limit = 50;
+    if (state.boardReady && state.monitors.length >= limit) {
+      setFormError('You can watch up to ' + Math.floor(limit) + ' monitors.');
+    } else {
+      setFormError('');
+    }
+  }
   var titles = {
     main: ['Main', 'The state of the services you watch.'],
     monitors: ['Monitors', 'Addresses you are watching.'],
