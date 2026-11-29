@@ -201,40 +201,6 @@
   margin: 14px 0 0;
 }
 
-.kpi-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 12px;
-  padding: 7px 12px;
-  border-radius: 999px;
-  background: #141414;
-  color: #fff;
-  font-size: 0.82rem;
-  font-weight: 700;
-  line-height: 1;
-  text-decoration: none;
-}
-
-.kpi-more:visited {
-  color: #fff;
-}
-
-.kpi-more:hover,
-.kpi-more:active {
-  background: #2a2a2a;
-  color: #fff;
-}
-
-.kpi-more svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
 .kpi-metrics {
   display: grid;
   grid-template-columns: 1fr 1fr;

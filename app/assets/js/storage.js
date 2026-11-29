@@ -78,7 +78,41 @@ function applyBoard(data) {
   var limit = Number(data && data.monitorsLimit);
   state.monitorsLimit = isFinite(limit) && limit > 0 ? Math.floor(limit) : 50;
   state.pulse = normalizePulse(data && data.pulse);
+  state.incidents = normalizeIncidents(data && data.incidents);
   state.boardReady = true;
+}
+
+function normalizeIncidents(list) {
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  var i;
+  for (i = 0; i < list.length; i += 1) {
+    var row = list[i];
+    if (!row || typeof row.id !== 'string' || !row.id) continue;
+    var started = Number(row.started);
+    if (!isFinite(started)) continue;
+    var resolved = row.resolved == null ? null : Number(row.resolved);
+    if (resolved != null && !isFinite(resolved)) resolved = null;
+    var regions = [];
+    if (Array.isArray(row.regions)) {
+      var r;
+      for (r = 0; r < row.regions.length; r += 1) {
+        if (typeof row.regions[r] === 'string' && row.regions[r]) regions.push(row.regions[r]);
+      }
+    }
+    out.push({
+      id: row.id,
+      name: typeof row.name === 'string' ? row.name : '',
+      url: typeof row.url === 'string' ? row.url : '',
+      kind: typeof row.kind === 'string' ? row.kind : '',
+      regions: regions,
+      started: started,
+      resolved: resolved,
+      cause: typeof row.cause === 'string' && row.cause ? row.cause : 'Service down',
+      tone: 'down'
+    });
+  }
+  return out;
 }
 
 function normalizePulse(raw) {

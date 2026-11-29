@@ -1,6 +1,6 @@
 import { INTERVALS, els, state } from './state.js';
 import { $, activityStamp, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
-import { loadIncidentActivity } from './storage.js?v=20261129';
+import { loadIncidentActivity } from './storage.js?v=20261129c';
 import { ico } from './icons.js';
 import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 
@@ -325,7 +325,6 @@ function statusCard(counts) {
   var limit = monitorLimit();
   var noun = limit === 1 ? 'monitor' : 'monitors';
   html += '<p class="kpi-using">Using ' + state.monitors.length + ' of ' + limit + ' ' + noun + '.</p>';
-  html += '<a class="kpi-more" href="#add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>Get more monitors</a>';
   return html;
 }
 
@@ -333,20 +332,51 @@ function metricCell(value, label, tone) {
   return '<p class="kpi-metric"><b class="' + tone + '">' + esc(value) + '</b><span>' + esc(label) + '</span></p>';
 }
 
-function dayCard(counts) {
+function incidentStats() {
+  var rows = collectIncidents();
+  var now = Date.now();
+  var dayAgo = now - 86400000;
+  var monthAgo = now - (30 * 86400000);
+  var todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  var open = 0;
+  var today = 0;
+  var day = 0;
+  var month = 0;
+  var lastResolved = null;
+  var i;
+  for (i = 0; i < rows.length; i += 1) {
+    var row = rows[i];
+    if (row.resolved == null) open += 1;
+    else if (lastResolved == null || row.resolved > lastResolved) lastResolved = row.resolved;
+    if (row.started >= dayAgo) day += 1;
+    if (row.started >= todayStart.getTime()) today += 1;
+    if (row.started >= monthAgo) month += 1;
+  }
+  return {
+    open: open,
+    today: today,
+    day: day,
+    month: month,
+    lastResolved: lastResolved,
+    rows: rows
+  };
+}
+
+function dayCard() {
   var pulse = state.pulse;
+  var stats = incidentStats();
   var pct = pulse ? finePct(pulse.dayTotal, pulse.dayDown) : null;
   var clearFrom = null;
-  if (counts.down || counts.slow) clearFrom = 0;
-  else if (pulse && pulse.lastDownMs) clearFrom = Math.max(0, Date.now() - pulse.lastDownMs);
+  if (stats.open) clearFrom = 0;
+  else if (stats.lastResolved) clearFrom = Math.max(0, Date.now() - stats.lastResolved);
   else if (pulse && pulse.firstCheckMs) clearFrom = Math.max(0, Date.now() - pulse.firstCheckMs);
   var clear = clearFrom == null ? 'No checks' : clearPhrase(clearFrom);
-  var incidents = pulse ? String(pulse.dayIncidents) : '0';
   var html = '<h3>Last 24 hours</h3><div class="kpi-metrics">';
   html += metricCell(finePctText(pct), 'Overall uptime', pctTone(pct));
   html += metricCell(pulse ? mtbfText(pulse.mtbfHours) : 'No data', 'MTBF', '');
   html += metricCell(clear, 'Without incident', '');
-  html += metricCell(incidents, 'Incidents', pulse && pulse.dayIncidents ? 'is-down' : '');
+  html += metricCell(String(stats.day), 'Incidents', stats.day ? 'is-down' : '');
   html += '</div>';
   return html;
 }
@@ -460,20 +490,23 @@ function uptimeCard() {
   return html;
 }
 
-function incidentCard(counts) {
-  var pulse = state.pulse;
-  var open = counts.down + counts.slow;
-  var today = pulse ? pulse.openedToday : 0;
+function incidentCard() {
+  var stats = incidentStats();
+  var open = stats.open;
+  var today = stats.today;
   var todayText = today === 0 ? 'None started today' : (today === 1 ? '1 started today' : today + ' started today');
   var slots = daySlots(7);
-  var map = rowsByDay(pulse && pulse.incidentDays ? pulse.incidentDays : []);
   var bars = [];
   var i;
+  var j;
   for (i = 0; i < slots.length; i += 1) {
-    var row = map[dayKey(slots[i])];
-    bars.push(row ? row.incidents : 0);
+    var n = 0;
+    for (j = 0; j < stats.rows.length; j += 1) {
+      if (dayKey(stats.rows[j].started) === dayKey(slots[i])) n += 1;
+    }
+    bars.push(n);
   }
-  var month = pulse ? pulse.monthIncidents : 0;
+  var month = stats.month;
   var monthText = month === 1 ? '1 in the last 30 days' : month + ' in the last 30 days';
   var html = '<h3>Incidents</h3>';
   html += '<p class="kpi-figure"><span class="kpi-value' + (open ? ' is-down' : '') + '">' + open + '</span><span class="kpi-unit">open</span></p>';
@@ -491,9 +524,9 @@ function renderKpis() {
   if (!status || !day || !uptime || !incidents) return;
   var counts = liveCounts();
   status.innerHTML = statusCard(counts);
-  day.innerHTML = dayCard(counts);
+  day.innerHTML = dayCard();
   uptime.innerHTML = uptimeCard();
-  incidents.innerHTML = incidentCard(counts);
+  incidents.innerHTML = incidentCard();
 }
 
 export function renderSummary() {
@@ -667,66 +700,8 @@ export function renderRecent() {
   els.recent.innerHTML = html;
 }
 
-function incidentCause(url, started, ended, tone) {
-  var best = null;
-  var i;
-  for (i = 0; i < state.log.length; i += 1) {
-    var entry = state.log[i];
-    if (entry.url !== url) continue;
-    if (entry.at < started) continue;
-    if (ended != null && entry.at > ended) continue;
-    var entryTone = sampleTone(entry);
-    if (entryTone !== 'down' && entryTone !== 'slow') continue;
-    best = entry;
-    break;
-  }
-  if (best) {
-    var text = detailText(best);
-    if (text) return text;
-  }
-  if (tone === 'slow') return 'Slow response';
-  return 'Service down';
-}
-
 function collectIncidents() {
-  var list = [];
-  var i;
-  for (i = 0; i < state.monitors.length; i += 1) {
-    var monitor = state.monitors[i];
-    var samples = (monitor.samples || []).slice().sort(function (a, b) { return a.at - b.at; });
-    var open = null;
-    var j;
-    for (j = 0; j < samples.length; j += 1) {
-      var sample = samples[j];
-      var tone = sampleTone(sample);
-      var bad = tone === 'down' || tone === 'slow';
-      if (bad && !open) {
-        open = {
-          id: monitor.id,
-          name: monitor.name,
-          url: monitor.url,
-          kind: monitor.kind,
-          regions: monitor.regions || [],
-          started: sample.at,
-          resolved: null,
-          tone: tone
-        };
-      } else if (bad && open) {
-        if (tone === 'down') open.tone = 'down';
-      } else if (!bad && open) {
-        open.resolved = sample.at;
-        open.cause = incidentCause(monitor.url, open.started, open.resolved, open.tone);
-        list.push(open);
-        open = null;
-      }
-    }
-    if (open) {
-      open.cause = incidentCause(monitor.url, open.started, null, open.tone);
-      list.push(open);
-    }
-  }
-  list.sort(function (a, b) { return b.started - a.started; });
-  return list;
+  return state.incidents || [];
 }
 
 function syncIncidentMonitorFilter(incidents) {
@@ -1046,12 +1021,16 @@ function hourTip(cell) {
 
 function incidentCount(monitor, ms) {
   var start = Date.now() - ms;
+  var now = Date.now();
   var n = 0;
+  var list = collectIncidents();
   var i;
-  for (i = 0; i < state.log.length; i += 1) {
-    var entry = state.log[i];
-    if (entry.url !== monitor.url || entry.at < start) continue;
-    if (sampleTone(entry) === 'down') n += 1;
+  for (i = 0; i < list.length; i += 1) {
+    var row = list[i];
+    if (row.id !== monitor.id) continue;
+    var end = row.resolved == null ? now : row.resolved;
+    if (end < start || row.started > now) continue;
+    n += 1;
   }
   return n;
 }
@@ -1149,17 +1128,19 @@ function incidentsCard(monitor) {
   var html = '<article class="detail-card detail-incidents"><p class="detail-kicker">Latest incidents</p>';
   var items = '';
   var n = 0;
+  var list = collectIncidents();
   var i;
-  for (i = 0; i < state.log.length; i += 1) {
-    var entry = state.log[i];
-    if (entry.url !== monitor.url || sampleTone(entry) !== 'down') continue;
-    var where = entry.region && PLACES[entry.region] ? PLACES[entry.region] : '';
-    items += '<li><span>' + esc(stamp(entry.at)) + (where ? ', ' + esc(where) : '') + '</span><span>' + esc(detailText(entry) || 'Down') + '</span></li>';
+  for (i = 0; i < list.length; i += 1) {
+    var row = list[i];
+    if (row.id !== monitor.id) continue;
+    var when = stamp(row.started);
+    if (row.resolved == null) when += ', still open';
+    items += '<li><span>' + esc(when) + '</span><span>' + esc(row.cause || 'Service down') + '</span></li>';
     n += 1;
     if (n === 8) break;
   }
   if (!items) {
-    html += '<div class="detail-clear"><p class="detail-clear-title">No incidents</p><p>Nothing has been down in the recent checks.</p></div>';
+    html += '<div class="detail-clear"><p class="detail-clear-title">No incidents</p><p>Nothing has been down in the last 30 days.</p></div>';
   } else {
     html += '<ul class="detail-downs">' + items + '</ul>';
   }

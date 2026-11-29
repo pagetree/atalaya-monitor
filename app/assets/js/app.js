@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
-import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js?v=20261129';
-import { downloadableExchange, exchangePlain, render, renderDetail, renderIncidentDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js?v=20261129';
+import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js?v=20261129c';
+import { downloadableExchange, exchangePlain, render, renderDetail, renderIncidentDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js?v=20261129c';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];

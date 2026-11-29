@@ -24,6 +24,7 @@ export var state = {
   statusPublic: null,
   monitorsLimit: 50,
   pulse: null,
+  incidents: [],
   boardReady: false,
   filter: '',
   incidentStatus: 'all',

@@ -271,6 +271,8 @@ function board_list(PDO $db, string $userId): array
 
     usort($groups, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
+    $incidents = board_incidents($db, $userId);
+
     return [
         'ok' => true,
         'monitors' => $monitors,
@@ -278,14 +280,219 @@ function board_list(PDO $db, string $userId): array
         'log' => $log,
         'statusPublic' => board_status_public($db, $userId),
         'monitorsLimit' => board_monitors_limit($db, $userId),
-        'pulse' => board_pulse($db, $userId),
+        'incidents' => $incidents,
+        'pulse' => board_pulse($db, $userId, $incidents),
     ];
 }
 
-function board_pulse(PDO $db, string $userId): array
+function board_region_down(array $regions): bool
 {
-    $bad = "(c.state = 'down' OR c.state = 'answered' OR (c.state = 'up' AND c.ms >= 2000))";
+    foreach ($regions as $state) {
+        if ($state === 'down') {
+            return true;
+        }
+    }
+    return false;
+}
 
+function board_incident_cause(array $row): string
+{
+    $places = [
+        'frankfurt' => 'Frankfurt',
+        'capetown' => 'Cape Town',
+        'singapore' => 'Singapore',
+        'sydney' => 'Sydney',
+    ];
+    $bits = [];
+    if (array_key_exists('http_code', $row) && $row['http_code'] !== null && $row['http_code'] !== '') {
+        $bits[] = (string) (int) $row['http_code'];
+    }
+    if (array_key_exists('ms', $row) && $row['ms'] !== null && $row['ms'] !== '') {
+        $bits[] = (int) $row['ms'] . ' ms';
+    }
+    $region = (string) ($row['region'] ?? '');
+    if (isset($places[$region])) {
+        $bits[] = $places[$region];
+    }
+    $note = trim((string) ($row['note'] ?? ''));
+    if ($note !== '') {
+        $bits[] = $note;
+    }
+    return $bits ? implode(', ', $bits) : 'Service down';
+}
+
+function board_incident_row(array $meta, int $started, ?int $resolved, string $cause): array
+{
+    return [
+        'id' => $meta['id'],
+        'name' => $meta['name'],
+        'url' => $meta['url'],
+        'kind' => $meta['kind'],
+        'regions' => $meta['regions'],
+        'started' => $started,
+        'resolved' => $resolved,
+        'cause' => $cause,
+        'tone' => 'down',
+    ];
+}
+
+function board_incident_starts(PDO $db, string $userId, array $ids): array
+{
+    if (!$ids) {
+        return [];
+    }
+    $params = ['user_id' => $userId];
+    $marks = [];
+    foreach (array_values($ids) as $index => $id) {
+        $key = 'id' . $index;
+        $marks[] = ':' . $key;
+        $params[$key] = $id;
+    }
+    $stmt = $db->prepare(
+        'SELECT monitor_id, region, state, http_code, ms, note, at_ms
+         FROM (
+            SELECT c.monitor_id::text AS monitor_id, c.region, c.state, c.http_code, c.ms, c.note,
+                (EXTRACT(EPOCH FROM c.checked_at) * 1000)::bigint AS at_ms,
+                LAG(c.state) OVER (PARTITION BY c.monitor_id, c.region ORDER BY c.checked_at) AS prev_state
+            FROM check_results c
+            INNER JOIN monitors m ON m.id = c.monitor_id
+            WHERE m.user_id = :user_id
+              AND c.monitor_id::text IN (' . implode(', ', $marks) . ')
+              AND c.checked_at <= NOW() - INTERVAL \'30 days\'
+         ) changes
+         WHERE prev_state IS NULL OR prev_state IS DISTINCT FROM state
+         ORDER BY at_ms ASC'
+    );
+    $stmt->execute($params);
+    $state = [];
+    $open = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $id = (string) $row['monitor_id'];
+        $was = board_region_down($state[$id] ?? []);
+        $state[$id][(string) $row['region']] = (string) $row['state'];
+        $isDown = board_region_down($state[$id]);
+        if (!$was && $isDown) {
+            $open[$id] = [
+                'at' => (int) $row['at_ms'],
+                'cause' => board_incident_cause($row),
+            ];
+        } elseif ($was && !$isDown) {
+            unset($open[$id]);
+        }
+    }
+    return $open;
+}
+
+function board_incidents(PDO $db, string $userId): array
+{
+    $metaStmt = $db->prepare(
+        'SELECT id::text AS id, name, url, kind, regions
+         FROM monitors
+         WHERE user_id = :user_id'
+    );
+    $metaStmt->execute(['user_id' => $userId]);
+    $meta = [];
+    foreach ($metaStmt->fetchAll() as $row) {
+        $meta[(string) $row['id']] = [
+            'id' => (string) $row['id'],
+            'name' => (string) $row['name'],
+            'url' => (string) $row['url'],
+            'kind' => (string) $row['kind'],
+            'regions' => board_pg_array($row['regions'] ?? null),
+        ];
+    }
+
+    $prior = $db->prepare(
+        'SELECT DISTINCT ON (c.monitor_id, c.region)
+            c.monitor_id::text AS monitor_id, c.region, c.state
+         FROM check_results c
+         INNER JOIN monitors m ON m.id = c.monitor_id
+         WHERE m.user_id = :user_id
+           AND c.checked_at <= NOW() - INTERVAL \'30 days\'
+         ORDER BY c.monitor_id, c.region, c.checked_at DESC'
+    );
+    $prior->execute(['user_id' => $userId]);
+    $state = [];
+    foreach ($prior->fetchAll() as $row) {
+        $state[(string) $row['monitor_id']][(string) $row['region']] = (string) $row['state'];
+    }
+
+    $need = [];
+    foreach ($state as $id => $regions) {
+        if (board_region_down($regions) && isset($meta[$id])) {
+            $need[] = $id;
+        }
+    }
+    $starts = board_incident_starts($db, $userId, $need);
+    $open = [];
+    foreach ($need as $id) {
+        if (!isset($starts[$id])) {
+            continue;
+        }
+        $open[$id] = [
+            'meta' => $meta[$id],
+            'started' => $starts[$id]['at'],
+            'cause' => $starts[$id]['cause'],
+        ];
+    }
+
+    $checks = $db->prepare(
+        'SELECT c.monitor_id::text AS monitor_id, c.region, c.state, c.http_code, c.ms, c.note,
+            (EXTRACT(EPOCH FROM c.checked_at) * 1000)::bigint AS at_ms
+         FROM check_results c
+         INNER JOIN monitors m ON m.id = c.monitor_id
+         WHERE m.user_id = :user_id
+           AND c.checked_at > NOW() - INTERVAL \'30 days\'
+         ORDER BY c.monitor_id, c.checked_at ASC, c.region ASC'
+    );
+    $checks->execute(['user_id' => $userId]);
+    $rows = $checks->fetchAll();
+    $incidents = [];
+    $count = count($rows);
+    $index = 0;
+    while ($index < $count) {
+        $id = (string) $rows[$index]['monitor_id'];
+        $at = (int) $rows[$index]['at_ms'];
+        $batch = [];
+        while ($index < $count && (string) $rows[$index]['monitor_id'] === $id && (int) $rows[$index]['at_ms'] === $at) {
+            $batch[] = $rows[$index];
+            $index += 1;
+        }
+        if (!isset($meta[$id])) {
+            continue;
+        }
+        $was = board_region_down($state[$id] ?? []);
+        $trigger = null;
+        foreach ($batch as $row) {
+            $state[$id][(string) $row['region']] = (string) $row['state'];
+            if ($trigger === null && (string) $row['state'] === 'down') {
+                $trigger = $row;
+            }
+        }
+        $isDown = board_region_down($state[$id]);
+        if (!$was && $isDown) {
+            $open[$id] = [
+                'meta' => $meta[$id],
+                'started' => $at,
+                'cause' => board_incident_cause($trigger ?: $batch[0]),
+            ];
+        } elseif ($was && !$isDown && isset($open[$id])) {
+            $incidents[] = board_incident_row($open[$id]['meta'], $open[$id]['started'], $at, $open[$id]['cause']);
+            unset($open[$id]);
+        }
+    }
+    foreach ($open as $item) {
+        $incidents[] = board_incident_row($item['meta'], $item['started'], null, $item['cause']);
+    }
+    usort($incidents, static fn (array $a, array $b): int => $b['started'] <=> $a['started']);
+    if (count($incidents) > 2000) {
+        $incidents = array_slice($incidents, 0, 2000);
+    }
+    return $incidents;
+}
+
+function board_pulse(PDO $db, string $userId, array $incidents): array
+{
     $totals = $db->prepare(
         'SELECT
             COUNT(*) FILTER (WHERE c.checked_at > NOW() - INTERVAL \'24 hours\')::int AS day_total,
@@ -293,7 +500,7 @@ function board_pulse(PDO $db, string $userId): array
             COUNT(*)::int AS month_total,
             COUNT(*) FILTER (WHERE c.state = \'down\')::int AS month_down,
             (EXTRACT(EPOCH FROM MIN(c.checked_at)) * 1000)::bigint AS first_ms,
-            (EXTRACT(EPOCH FROM MAX(c.checked_at) FILTER (WHERE ' . $bad . ')) * 1000)::bigint AS last_bad_ms
+            (EXTRACT(EPOCH FROM MAX(c.checked_at) FILTER (WHERE c.state = \'down\')) * 1000)::bigint AS last_bad_ms
          FROM check_results c
          INNER JOIN monitors m ON m.id = c.monitor_id
          WHERE m.user_id = :user_id
@@ -316,61 +523,36 @@ function board_pulse(PDO $db, string $userId): array
     $span->execute(['user_id' => $userId]);
     $seconds = (float) $span->fetchColumn();
 
-    $dayIncidents = $db->prepare(
-        'SELECT COUNT(*)::int
-         FROM (
-            SELECT
-                c.checked_at,
-                ' . $bad . ' AS bad,
-                LAG(' . $bad . ') OVER (PARTITION BY c.monitor_id ORDER BY c.checked_at) AS prev_bad
-            FROM check_results c
-            INNER JOIN monitors m ON m.id = c.monitor_id
-            WHERE m.user_id = :user_id
-              AND c.checked_at > NOW() - INTERVAL \'26 hours\'
-         ) s
-         WHERE s.bad
-           AND s.prev_bad IS DISTINCT FROM TRUE
-           AND s.checked_at > NOW() - INTERVAL \'24 hours\''
-    );
-    $dayIncidents->execute(['user_id' => $userId]);
-    $dayIncidentCount = (int) $dayIncidents->fetchColumn();
-
-    $incidentDaysStmt = $db->prepare(
-        'SELECT
-            (EXTRACT(EPOCH FROM days.day) * 1000)::bigint AS at_ms,
-            days.incidents,
-            (days.day = date_trunc(\'day\', NOW())) AS is_today
-         FROM (
-            SELECT date_trunc(\'day\', s.checked_at) AS day, COUNT(*)::int AS incidents
-            FROM (
-                SELECT
-                    c.checked_at,
-                    ' . $bad . ' AS bad,
-                    LAG(' . $bad . ') OVER (PARTITION BY c.monitor_id ORDER BY c.checked_at) AS prev_bad
-                FROM check_results c
-                INNER JOIN monitors m ON m.id = c.monitor_id
-                WHERE m.user_id = :user_id
-                  AND c.checked_at > NOW() - INTERVAL \'31 days\'
-            ) s
-            WHERE s.bad
-              AND s.prev_bad IS DISTINCT FROM TRUE
-              AND s.checked_at > NOW() - INTERVAL \'30 days\'
-            GROUP BY 1
-         ) days
-         ORDER BY days.day'
-    );
-    $incidentDaysStmt->execute(['user_id' => $userId]);
+    $nowMs = (int) floor(microtime(true) * 1000);
+    $dayAgo = $nowMs - 86400000;
+    $monthAgo = $nowMs - (30 * 86400000);
+    $todayKey = gmdate('Y-m-d');
     $incidentDays = [];
+    $byDay = [];
     $monthIncidents = 0;
     $openedToday = 0;
-    foreach ($incidentDaysStmt->fetchAll() as $day) {
-        $count = (int) $day['incidents'];
-        $monthIncidents += $count;
-        if (board_flag($day['is_today'])) {
-            $openedToday += $count;
+    $dayIncidentCount = 0;
+    foreach ($incidents as $item) {
+        $started = (int) ($item['started'] ?? 0);
+        if ($started < $monthAgo) {
+            continue;
         }
+        $monthIncidents += 1;
+        if ($started >= $dayAgo) {
+            $dayIncidentCount += 1;
+        }
+        $key = gmdate('Y-m-d', (int) floor($started / 1000));
+        if (!isset($byDay[$key])) {
+            $byDay[$key] = 0;
+        }
+        $byDay[$key] += 1;
+        if ($key === $todayKey) {
+            $openedToday += 1;
+        }
+    }
+    foreach ($byDay as $key => $count) {
         $incidentDays[] = [
-            'at' => (int) $day['at_ms'],
+            'at' => (int) (strtotime($key . ' 00:00:00 UTC') * 1000),
             'incidents' => $count,
         ];
     }
