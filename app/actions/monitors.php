@@ -6,7 +6,6 @@ require_once dirname(__DIR__, 2) . '/auth/includes/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-const BOARD_INTERVALS = [60000, 300000, 900000, 1800000, 3600000];
 const BOARD_REGIONS = ['frankfurt', 'capetown', 'singapore', 'sydney'];
 const BOARD_KINDS = ['website', 'api', 'keyword', 'port'];
 
@@ -378,10 +377,7 @@ function board_update(PDO $db, string $userId, array $body): never
 {
     $id = board_id($body);
     $name = board_clip((string) ($body['name'] ?? ''), 80);
-    $interval = (int) ($body['interval'] ?? 0);
-    if (!in_array($interval, BOARD_INTERVALS, true)) {
-        board_out(['ok' => false, 'error' => 'Pick how often to check this address.'], 400);
-    }
+    $interval = board_interval($body['interval'] ?? 0);
     $current = board_owned($db, $userId, $id);
     if ($name === '') {
         $name = board_host($current['url']);
@@ -447,10 +443,7 @@ function board_fields(array $body): array
     if (!in_array($kind, BOARD_KINDS, true)) {
         $kind = 'website';
     }
-    $interval = (int) ($body['interval'] ?? 0);
-    if (!in_array($interval, BOARD_INTERVALS, true)) {
-        board_out(['ok' => false, 'error' => 'Pick how often to check this address.'], 400);
-    }
+    $interval = board_interval($body['interval'] ?? 0);
 
     $regions = [];
     $incoming = is_array($body['regions'] ?? null) ? $body['regions'] : [];
@@ -547,6 +540,16 @@ function board_exclude(mixed $value): ?array
         }
     }
     return $out;
+}
+
+function board_interval(mixed $value): int
+{
+    $interval = (int) $value;
+    $allowed = [60000, 300000, 900000, 1800000, 3600000];
+    if (!in_array($interval, $allowed, true)) {
+        board_out(['ok' => false, 'error' => 'Pick one of: 60 sec, 5 min, 15 min, 30 min, 60 min.'], 400);
+    }
+    return $interval;
 }
 
 function board_http_url(string $value): string

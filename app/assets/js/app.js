@@ -3,6 +3,9 @@ import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostF
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
 import { render, renderDetail, renderRows, renderStatus } from './render.js';
 
+var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
+var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
+
 function closeClear() {
   els.clearAsk.hidden = true;
   if (state.returnFocus && state.returnFocus.focus) state.returnFocus.focus();
@@ -261,6 +264,45 @@ function onAdd(event) {
   });
 }
 
+function intervalFromStop(stop) {
+  stop = Math.round(Number(stop));
+  if (!isFinite(stop) || stop < 0) stop = 0;
+  if (stop > INTERVAL_STOPS.length - 1) stop = INTERVAL_STOPS.length - 1;
+  return INTERVAL_STOPS[stop];
+}
+
+function stopFromInterval(ms) {
+  ms = cleanInterval(ms);
+  var i;
+  for (i = 0; i < INTERVAL_STOPS.length; i += 1) {
+    if (INTERVAL_STOPS[i] === ms) return i;
+  }
+  return 1;
+}
+
+function intervalText(ms) {
+  var i;
+  ms = cleanInterval(ms);
+  for (i = 0; i < INTERVAL_STOPS.length; i += 1) {
+    if (INTERVAL_STOPS[i] === ms) return INTERVAL_WORDS[i];
+  }
+  return '5 min';
+}
+
+function syncIntervalUi(fromSlider) {
+  if (!els.form || !els.form.interval) return;
+  var slider = $('interval-slider');
+  var value = cleanInterval(Number(els.form.interval.value));
+  if (slider && fromSlider) {
+    value = intervalFromStop(slider.value);
+    els.form.interval.value = String(value);
+  } else if (slider) {
+    slider.value = String(stopFromInterval(value));
+  }
+  var now = $('interval-now');
+  if (now) now.textContent = intervalText(value);
+}
+
 function syncView() {
   var hash = location.hash.replace(/^#/, '');
   if (hash === 'logs') hash = 'log';
@@ -318,7 +360,8 @@ export function init() {
   els.clearAsk = $('clear-ask');
 
   loadPrefs();
-  els.form.interval.value = String(state.settings.interval);
+  els.form.interval.value = String(cleanInterval(state.settings.interval));
+  syncIntervalUi(false);
 
   if (!location.hash || location.hash === '#') {
     history.replaceState(null, '', '#main');
@@ -355,16 +398,21 @@ export function init() {
     var port = $('port-field');
     var exclude = $('exclude-field');
     var success = $('success-field');
+    var statusCodes = $('status-codes-row');
     var address = els.form.url;
     if (phrase) phrase.hidden = kind !== 'keyword';
     if (port) port.hidden = kind !== 'port';
     if (exclude) exclude.hidden = kind !== 'website' && kind !== 'api';
     if (success) success.hidden = kind !== 'website' && kind !== 'api';
+    if (statusCodes) statusCodes.hidden = kind !== 'website' && kind !== 'api';
     if (address) address.placeholder = kind === 'port' ? 'example.com' : 'http:// or https://';
   }
 
   els.form.addEventListener('change', function (event) {
     if (event.target && event.target.name === 'kind') syncKindFields();
+  });
+  els.form.addEventListener('input', function (event) {
+    if (event.target && event.target.id === 'interval-slider') syncIntervalUi(true);
   });
   els.form.addEventListener('submit', onAdd);
   syncKindFields();

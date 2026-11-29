@@ -1,10 +1,10 @@
 export var KEY = 'atalaya.v1';
 export var INTERVALS = [
-  [60000, '1 min'],
+  [60000, '60 sec'],
   [300000, '5 min'],
   [900000, '15 min'],
   [1800000, '30 min'],
-  [3600000, '1 hour']
+  [3600000, '60 min']
 ];
 export var STATES = { up: 1, down: 1, answered: 1 };
 

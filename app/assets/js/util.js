@@ -40,6 +40,7 @@ export function hostFrom(url) {
 }
 
 export function cleanInterval(n) {
+  n = Math.round(Number(n));
   var i;
   for (i = 0; i < INTERVALS.length; i += 1) {
     if (INTERVALS[i][0] === n) return n;

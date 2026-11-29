@@ -42,14 +42,16 @@
           </label>
         </div>
       </fieldset>
-      <label class="phrase-field" id="exclude-field">
-        <span class="lab">Excluded codes</span>
-        <input name="exclude" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="404, 503" spellcheck="false">
-      </label>
-      <label class="phrase-field" id="success-field">
-        <span class="lab">Success codes</span>
-        <input name="success" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="200, 201" spellcheck="false">
-      </label>
+      <div class="status-codes-row" id="status-codes-row">
+        <label class="phrase-field" id="exclude-field">
+          <span class="lab">Excluded codes</span>
+          <input name="exclude" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="404, 503" spellcheck="false">
+        </label>
+        <label class="phrase-field" id="success-field">
+          <span class="lab">Success codes</span>
+          <input name="success" maxlength="80" inputmode="numeric" autocomplete="off" placeholder="200, 201" spellcheck="false">
+        </label>
+      </div>
       <label class="phrase-field" id="phrase-field" hidden>
         <span class="lab">Phrase</span>
         <input name="phrase" maxlength="120" autocomplete="off" placeholder="Words that must appear in the reply">
@@ -63,17 +65,15 @@
     <section class="add-block">
       <div class="add-block-head">
         <h2>How often</h2>
-        <p>How many times a day we request this address.</p>
+        <p>Choose how often we request this address, from 60 seconds to 60 minutes.</p>
       </div>
-      <fieldset class="every" aria-label="Check every">
-        <div class="cadence-rail">
-          <label class="every-opt"><input type="radio" name="interval" value="60000"><span class="every-main">1 min</span><span class="every-sub">1,440 a day</span></label>
-          <label class="every-opt"><input type="radio" name="interval" value="300000" checked><span class="every-main">5 min</span><span class="every-sub">288 a day</span></label>
-          <label class="every-opt"><input type="radio" name="interval" value="900000"><span class="every-main">15 min</span><span class="every-sub">96 a day</span></label>
-          <label class="every-opt"><input type="radio" name="interval" value="1800000"><span class="every-main">30 min</span><span class="every-sub">48 a day</span></label>
-          <label class="every-opt"><input type="radio" name="interval" value="3600000"><span class="every-main">1 hour</span><span class="every-sub">24 a day</span></label>
-        </div>
-      </fieldset>
+      <div class="cadence-slider-wrap">
+        <label class="cadence-slider-label" for="interval-slider">Check every <strong id="interval-now">5 min</strong></label>
+        <input id="interval-slider" class="cadence-slider" type="range" min="0" max="4" step="1" value="1" aria-describedby="interval-help interval-stops">
+        <input type="hidden" name="interval" value="300000">
+        <div id="interval-stops" class="cadence-slider-stops"><span>60 sec</span><span>5 min</span><span>15 min</span><span>30 min</span><span>60 min</span></div>
+        <div id="interval-help" class="cadence-slider-help"><span>Fast checks</span><span>Lower frequency</span></div>
+      </div>
     </section>
 
     <section class="add-block add-places">
