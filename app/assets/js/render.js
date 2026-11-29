@@ -1,6 +1,6 @@
 import { INTERVALS, els, state } from './state.js';
 import { $, activityStamp, ago, clock, esc, findMonitor, hostFrom, parseUrl, stamp } from './util.js';
-import { loadIncidentActivity } from './storage.js';
+import { loadIncidentActivity } from './storage.js?v=20261129';
 import { ico } from './icons.js';
 import { intervalLabel, sampleTone, toneWord, uptimeText } from './samples.js';
 

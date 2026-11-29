@@ -1,3 +1,3 @@
-<script type="module" src="assets/js/atalaya.js"></script>
+<script type="module" src="assets/js/atalaya.js?v=20261129"></script>
 </body>
 </html>
