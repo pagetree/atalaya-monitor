@@ -16,29 +16,29 @@
     <section class="add-block">
       <div class="add-block-head">
         <h2>Type</h2>
-        <p>This is the Type column on the board. It also decides what counts as up.</p>
+        <p>Choose what to check. This decides how Atalaya knows if your monitor is up or down.</p>
       </div>
       <fieldset class="every" aria-label="Monitor type">
         <div class="kind-list">
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="website" checked>
             <span class="every-main">Website</span>
-            <span class="every-sub">A 2xx reply counts as up, unless you set success codes.</span>
+            <span class="every-sub">Checks that a page opens normally. By default, 2xx replies count as up.</span>
           </label>
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="api">
             <span class="every-main">API</span>
-            <span class="every-sub">Set your success codes. A web page reply is a warning.</span>
+            <span class="every-sub">Checks an API endpoint and matches it against the success codes you choose.</span>
           </label>
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="keyword">
             <span class="every-main">Keyword</span>
-            <span class="every-sub">The reply must contain a phrase.</span>
+            <span class="every-sub">Checks that the response includes a specific word or phrase you provide.</span>
           </label>
           <label class="every-opt kind-opt">
             <input type="radio" name="kind" value="port">
             <span class="every-main">Port</span>
-            <span class="every-sub">An open port counts as up.</span>
+            <span class="every-sub">Checks whether a server port like 443 is open and reachable.</span>
           </label>
         </div>
       </fieldset>
@@ -69,10 +69,8 @@
       </div>
       <div class="cadence-slider-wrap">
         <label class="cadence-slider-label" for="interval-slider">Check every <strong id="interval-now">5 min</strong></label>
-        <input id="interval-slider" class="cadence-slider" type="range" min="0" max="4" step="1" value="1" aria-describedby="interval-help interval-stops">
+        <input id="interval-slider" class="cadence-slider" type="range" min="0" max="4" step="1" value="1">
         <input type="hidden" name="interval" value="300000">
-        <div id="interval-stops" class="cadence-slider-stops"><span>60 sec</span><span>5 min</span><span>15 min</span><span>30 min</span><span>60 min</span></div>
-        <div id="interval-help" class="cadence-slider-help"><span>Fast checks</span><span>Lower frequency</span></div>
       </div>
     </section>
 
