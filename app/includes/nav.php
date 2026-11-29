@@ -44,8 +44,8 @@ return [
         'icon' => '<path d="M2 4h12M2 8h12M2 12h12"/>',
     ],
     [
-        'href' => $board . '#alerts',
-        'label' => 'Alerts',
+        'href' => $board . '#incidents',
+        'label' => 'Incidents',
         'icon' => '<path d="M8 2.2a3.6 3.6 0 0 1 3.6 3.6v2.2l1.2 2H3.2l1.2-2V5.8A3.6 3.6 0 0 1 8 2.2z"/><path d="M6.6 12.2a1.5 1.5 0 0 0 2.8 0"/>',
     ],
     [

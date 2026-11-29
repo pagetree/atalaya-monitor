@@ -1,10 +1,30 @@
 @media (max-width: 860px) {
   .dash-brand,
   .section-head,
-  .filter-row {
+  .filter-row,
+  .incidents-bar,
+  .incidents-filters {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
+  }
+
+  .incidents-filters {
+    margin-left: 0;
+    justify-content: stretch;
+  }
+
+  .incident-filter {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .incident-filter select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 44px;
+    height: auto;
   }
 
   header.dash,

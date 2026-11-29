@@ -52,6 +52,21 @@ function durationPhrase(ms) {
   return parts.join(', ');
 }
 
+function durationExact(ms) {
+  if (ms < 0) ms = 0;
+  var sec = Math.floor(ms / 1000);
+  var days = Math.floor(sec / 86400);
+  var hours = Math.floor((sec % 86400) / 3600);
+  var mins = Math.floor((sec % 3600) / 60);
+  var secs = sec % 60;
+  var parts = [];
+  if (days) parts.push(days + 'd');
+  if (days || hours) parts.push(hours + 'h');
+  parts.push(mins + 'm');
+  parts.push(secs + 's');
+  return parts.join(' ');
+}
+
 function streakText(m) {
   if (m.paused) return 'Paused';
   if (!m.last) return 'Waiting';
@@ -326,21 +341,140 @@ export function renderRecent() {
   els.recent.innerHTML = html;
 }
 
-export function renderAlerts() {
-  var html = '';
-  var n = 0;
+function incidentCause(url, started, ended, tone) {
+  var best = null;
   var i;
   for (i = 0; i < state.log.length; i += 1) {
     var entry = state.log[i];
-    var tone = sampleTone(entry);
-    if (tone !== 'down' && tone !== 'slow') continue;
-    var verb = tone === 'down' ? 'is down' : 'is slow';
-    html += '<li><span class="event-name"><span class="dot tone-' + tone + '" aria-hidden="true"></span>' + esc(entry.name) + ' ' + verb + '</span>';
-    html += '<span class="event-time">' + esc(clock(entry.at)) + '</span></li>';
-    n += 1;
-    if (n === 40) break;
+    if (entry.url !== url) continue;
+    if (entry.at < started) continue;
+    if (ended != null && entry.at > ended) continue;
+    var entryTone = sampleTone(entry);
+    if (entryTone !== 'down' && entryTone !== 'slow') continue;
+    best = entry;
+    break;
   }
-  els.alerts.innerHTML = html || '<li><span class="event-name empty">' + ico('empty') + 'No alerts.</span></li>';
+  if (best) {
+    var text = detailText(best);
+    if (text) return text;
+  }
+  if (tone === 'slow') return 'Slow response';
+  return 'Service down';
+}
+
+function collectIncidents() {
+  var list = [];
+  var i;
+  for (i = 0; i < state.monitors.length; i += 1) {
+    var monitor = state.monitors[i];
+    var samples = (monitor.samples || []).slice().sort(function (a, b) { return a.at - b.at; });
+    var open = null;
+    var j;
+    for (j = 0; j < samples.length; j += 1) {
+      var sample = samples[j];
+      var tone = sampleTone(sample);
+      var bad = tone === 'down' || tone === 'slow';
+      if (bad && !open) {
+        open = {
+          id: monitor.id,
+          name: monitor.name,
+          url: monitor.url,
+          kind: monitor.kind,
+          regions: monitor.regions || [],
+          started: sample.at,
+          resolved: null,
+          tone: tone
+        };
+      } else if (bad && open) {
+        if (tone === 'down') open.tone = 'down';
+      } else if (!bad && open) {
+        open.resolved = sample.at;
+        open.cause = incidentCause(monitor.url, open.started, open.resolved, open.tone);
+        list.push(open);
+        open = null;
+      }
+    }
+    if (open) {
+      open.cause = incidentCause(monitor.url, open.started, null, open.tone);
+      list.push(open);
+    }
+  }
+  list.sort(function (a, b) { return b.started - a.started; });
+  return list;
+}
+
+function syncIncidentMonitorFilter(incidents) {
+  var select = $('incident-monitor');
+  if (!select) return;
+  var seen = {};
+  var options = [{ id: 'all', name: 'All monitors' }];
+  var i;
+  for (i = 0; i < incidents.length; i += 1) {
+    var row = incidents[i];
+    if (seen[row.id]) continue;
+    seen[row.id] = 1;
+    options.push({ id: row.id, name: row.name });
+  }
+  options.sort(function (a, b) {
+    if (a.id === 'all') return -1;
+    if (b.id === 'all') return 1;
+    return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1;
+  });
+  var current = state.incidentMonitor || 'all';
+  var html = '';
+  var stillThere = false;
+  for (i = 0; i < options.length; i += 1) {
+    if (options[i].id === current) stillThere = true;
+    html += '<option value="' + esc(options[i].id) + '"' + (options[i].id === current ? ' selected' : '') + '>' + esc(options[i].name) + '</option>';
+  }
+  select.innerHTML = html;
+  if (!stillThere) {
+    state.incidentMonitor = 'all';
+    select.value = 'all';
+  }
+}
+
+export function renderAlerts() {
+  if (!els.alerts) return;
+  var statusSelect = $('incident-status');
+  if (statusSelect && statusSelect.value !== state.incidentStatus) {
+    statusSelect.value = state.incidentStatus || 'all';
+  }
+  var incidents = collectIncidents();
+  syncIncidentMonitorFilter(incidents);
+  var statusFilter = state.incidentStatus || 'all';
+  var monitorFilter = state.incidentMonitor || 'all';
+  var visibility = state.statusPublic ? 'Public' : 'Private';
+  var html = '';
+  var shown = 0;
+  var i;
+  for (i = 0; i < incidents.length; i += 1) {
+    var row = incidents[i];
+    var ongoing = row.resolved == null;
+    if (statusFilter === 'ongoing' && !ongoing) continue;
+    if (statusFilter === 'resolved' && ongoing) continue;
+    if (monitorFilter !== 'all' && row.id !== monitorFilter) continue;
+    var end = ongoing ? Date.now() : row.resolved;
+    var span = end - row.started;
+    if (span < 0) span = 0;
+    var pill = ongoing
+      ? '<span class="pill pill-ongoing"><span class="dot" aria-hidden="true"></span>Ongoing</span>'
+      : '<span class="pill pill-resolved"><span class="dot" aria-hidden="true"></span>Resolved</span>';
+    var path = '#incident/' + encodeURIComponent(row.id) + '/' + row.started;
+    html += '<tr class="incident-row' + (ongoing ? ' is-down' : '') + '" data-href="' + esc(path) + '" tabindex="0">';
+    html += '<td class="status" data-label="Status">' + pill + '</td>';
+    html += '<td data-label="Monitor"><a class="name" href="' + esc(path) + '">' + esc(row.name) + '</a></td>';
+    html += '<td data-label="Root Cause"><a class="incident-cause" href="' + esc(path) + '">' + esc(row.cause || 'Service down') + '</a></td>';
+    html += '<td class="muted" data-label="Comments">—</td>';
+    html += '<td class="when" data-label="Started">' + esc(stamp(row.started)) + '</td>';
+    html += '<td class="when" data-label="Resolved">' + (ongoing ? '—' : esc(stamp(row.resolved))) + '</td>';
+    html += '<td data-label="Duration">' + esc(durationPhrase(span)) + '</td>';
+    html += '<td data-label="Visibility">' + esc(visibility) + '</td>';
+    html += '</tr>';
+    shown += 1;
+    if (shown === 100) break;
+  }
+  els.alerts.innerHTML = html || '<tr class="is-empty"><td colspan="8"><span class="empty">' + ico('empty') + 'No incidents yet.</span></td></tr>';
 }
 
 export function renderStatus() {
@@ -626,11 +760,183 @@ function setMonitorHead(name, lede, tone) {
   pip.className = 'monitor-pip' + (tone ? ' ' + tone : '');
 }
 
+function findIncident(monitorId, started) {
+  var startedAt = Number(started);
+  if (!monitorId || !isFinite(startedAt)) return null;
+  var list = collectIncidents();
+  var i;
+  for (i = 0; i < list.length; i += 1) {
+    if (list[i].id === monitorId && list[i].started === startedAt) return list[i];
+  }
+  return null;
+}
+
+function incidentEvents(incident) {
+  var end = incident.resolved == null ? Date.now() : incident.resolved;
+  var items = [];
+  var i;
+  for (i = 0; i < state.log.length; i += 1) {
+    var entry = state.log[i];
+    if (entry.url !== incident.url) continue;
+    if (entry.at < incident.started || entry.at > end) continue;
+    items.push(entry);
+  }
+  items.sort(function (a, b) { return a.at - b.at; });
+  return items;
+}
+
+function incidentRegions(incident, events) {
+  var map = {};
+  var i;
+  for (i = 0; i < events.length; i += 1) {
+    var region = events[i].region;
+    if (!region) continue;
+    var tone = sampleTone(events[i]);
+    if (!map[region] || tone === 'down' || (tone === 'slow' && map[region].tone !== 'down')) {
+      map[region] = { region: region, tone: tone, at: events[i].at, entry: events[i] };
+    }
+  }
+  var ids = incident.regions && incident.regions.length ? incident.regions.slice() : Object.keys(map);
+  if (!ids.length) ids = Object.keys(map);
+  var rows = [];
+  for (i = 0; i < ids.length; i += 1) {
+    var id = ids[i];
+    var hit = map[id];
+    rows.push({
+      id: id,
+      label: PLACES[id] || id,
+      tone: hit ? hit.tone : 'empty',
+      word: hit ? (hit.tone === 'down' ? 'Down' : hit.tone === 'slow' ? 'Slow' : hit.tone === 'up' ? 'Up' : 'Waiting') : 'No check',
+      meta: hit ? (detailText(hit.entry) || stamp(hit.at)) : 'No check in this window'
+    });
+  }
+  return rows;
+}
+
+export function renderIncidentDetail() {
+  var hash = location.hash.replace(/^#/, '');
+  if (hash.indexOf('incident/') !== 0) return;
+  if (!els.incidentDetail) return;
+  var raw = hash.slice(9);
+  var slash = raw.indexOf('/');
+  var monitorId = '';
+  var startedRaw = '';
+  if (slash === -1) {
+    monitorId = raw;
+  } else {
+    try { monitorId = decodeURIComponent(raw.slice(0, slash)); } catch (e) { monitorId = raw.slice(0, slash); }
+    startedRaw = raw.slice(slash + 1);
+  }
+  if (!state.boardReady) {
+    setMonitorHead('Incident', 'Loading this incident.', '');
+    els.incidentDetail.innerHTML = '<p class="detail-quiet">Loading this incident.</p>';
+    return;
+  }
+  var incident = findIncident(monitorId, startedRaw);
+  if (!incident) {
+    setMonitorHead('Incident', 'That incident is not on this board.', '');
+    els.incidentDetail.innerHTML = '<p class="detail-quiet">That incident is not on this board. <a href="#incidents">Back to incidents</a></p>';
+    return;
+  }
+  var ongoing = incident.resolved == null;
+  var end = ongoing ? Date.now() : incident.resolved;
+  var span = end - incident.started;
+  if (span < 0) span = 0;
+  var tone = ongoing ? 'is-down' : 'is-up';
+  var title = (ongoing ? 'Ongoing' : 'Resolved') + ' incident on ' + (hostFrom(incident.url) || incident.name);
+  var lede = kindLabel(incident.kind) + ' · ' + incident.url;
+  setMonitorHead(title, lede, tone);
+  var events = incidentEvents(incident);
+  var regions = incidentRegions(incident, events);
+  var visibility = state.statusPublic ? 'Public' : 'Private';
+  var firstFail = null;
+  var i;
+  for (i = 0; i < events.length; i += 1) {
+    var eventTone = sampleTone(events[i]);
+    if (eventTone === 'down' || eventTone === 'slow') {
+      firstFail = events[i];
+      break;
+    }
+  }
+  var html = '';
+  html += '<div class="incident-top">';
+  html += '<a class="incident-back" href="#incidents"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5M5 8h8"/></svg>Incidents</a>';
+  html += '<div class="incident-actions">';
+  html += '<a class="act" href="#monitor/' + encodeURIComponent(incident.id) + '"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>Go to monitor</a>';
+  html += '</div></div>';
+  html += '<div class="incident-layout">';
+  html += '<div class="incident-main">';
+  html += '<article class="detail-card incident-cause-card"><p class="detail-kicker">Root cause</p><p class="detail-figure ' + (ongoing ? 'is-down' : 'is-up') + '">' + esc(incident.cause || 'Service down') + '</p></article>';
+  html += '<div class="incident-pair">';
+  html += '<article class="detail-card"><p class="detail-kicker">Status</p><p class="detail-figure ' + (ongoing ? 'is-down' : 'is-up') + '">' + (ongoing ? 'Ongoing' : 'Resolved') + '</p><p class="detail-note">Started ' + esc(stamp(incident.started)) + (ongoing ? '' : '. Resolved ' + esc(stamp(incident.resolved))) + '</p></article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Duration</p><p class="detail-figure">' + esc(durationExact(span)) + '</p><p class="detail-note">' + esc(durationPhrase(span)) + (ongoing ? ' so far' : ' total') + '</p></article>';
+  html += '</div>';
+  html += '<article class="detail-card detail-regions"><p class="detail-kicker">Regions</p>';
+  if (!regions.length) {
+    html += '<div class="detail-clear"><p class="detail-clear-title">No region data</p><p>Checks in this window did not include a region.</p></div>';
+  } else {
+    html += '<ul>';
+    for (i = 0; i < regions.length; i += 1) {
+      var region = regions[i];
+      var regionTone = region.tone === 'up' ? 'is-up' : region.tone === 'down' ? 'is-down' : region.tone === 'slow' ? 'is-slow' : 'is-wait';
+      html += '<li><span class="detail-region">' + esc(region.label) + '</span>';
+      html += '<span class="detail-region-state ' + regionTone + '">' + esc(region.word) + '</span>';
+      html += '<span class="detail-region-ms">' + esc(region.meta) + '</span></li>';
+    }
+    html += '</ul>';
+  }
+  html += '</article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Activity</p>';
+  if (!events.length) {
+    html += '<div class="detail-clear"><p class="detail-clear-title">No activity yet</p><p>Checks for this window will show here.</p></div>';
+  } else {
+    html += '<ul class="incident-activity">';
+    for (i = 0; i < events.length; i += 1) {
+      var entry = events[i];
+      var entryTone = sampleTone(entry);
+      var where = entry.region && PLACES[entry.region] ? PLACES[entry.region] : '';
+      var line = detailText(entry) || toneWord(entryTone) || entry.state;
+      if (where) line += ' · ' + where;
+      var mark = entryTone === 'up' ? 'is-up' : entryTone === 'down' ? 'is-down' : entryTone === 'slow' ? 'is-slow' : 'is-wait';
+      html += '<li><span class="incident-activity-mark ' + mark + '" aria-hidden="true"></span>';
+      html += '<span class="incident-activity-copy">' + esc(line) + '</span>';
+      html += '<span class="incident-activity-time">' + esc(stamp(entry.at)) + '</span></li>';
+    }
+    html += '</ul>';
+  }
+  html += '</article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Comments</p><div class="detail-clear"><p class="detail-clear-title">No comments</p><p>Notes on this incident will show here.</p></div></article>';
+  html += '</div>';
+  html += '<aside class="incident-side">';
+  html += '<article class="detail-card"><p class="detail-kicker">Monitor</p><p class="incident-side-title">' + esc(incident.name) + '</p><p class="detail-note"><a href="' + esc(incident.url) + '" target="_blank" rel="noopener noreferrer">' + esc(incident.url) + '</a></p><p class="detail-note">' + esc(kindLabel(incident.kind)) + ' · Visibility ' + esc(visibility) + '</p></article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Latest failing check</p>';
+  if (!firstFail) {
+    html += '<p class="detail-quiet">No failing check detail in this window.</p>';
+  } else {
+    html += '<dl class="incident-facts">';
+    html += '<div><dt>When</dt><dd>' + esc(stamp(firstFail.at)) + '</dd></div>';
+    html += '<div><dt>Result</dt><dd>' + esc(toneWord(sampleTone(firstFail)) || firstFail.state) + '</dd></div>';
+    if (firstFail.code != null) html += '<div><dt>HTTP</dt><dd>' + esc(String(firstFail.code)) + '</dd></div>';
+    if (firstFail.ms != null) html += '<div><dt>Reply</dt><dd>' + esc(String(firstFail.ms)) + ' ms</dd></div>';
+    if (firstFail.region) html += '<div><dt>Region</dt><dd>' + esc(PLACES[firstFail.region] || firstFail.region) + '</dd></div>';
+    if (firstFail.note) html += '<div><dt>Note</dt><dd>' + esc(firstFail.note) + '</dd></div>';
+    html += '</dl>';
+  }
+  html += '</article>';
+  html += '<article class="detail-card"><p class="detail-kicker">Timeline</p><dl class="incident-facts">';
+  html += '<div><dt>Started</dt><dd>' + esc(stamp(incident.started)) + '</dd></div>';
+  html += '<div><dt>Resolved</dt><dd>' + (ongoing ? 'Still open' : esc(stamp(incident.resolved))) + '</dd></div>';
+  html += '<div><dt>Duration</dt><dd>' + esc(durationExact(span)) + '</dd></div>';
+  html += '</dl></article>';
+  html += '</aside></div>';
+  els.incidentDetail.innerHTML = html;
+}
+
 export function renderDetail() {
   var pip = $('dash-pip');
   var hash = location.hash.replace(/^#/, '');
   if (hash.indexOf('monitor/') !== 0) {
-    if (pip) pip.hidden = true;
+    if (pip && hash.indexOf('incident/') !== 0) pip.hidden = true;
     return;
   }
   if (!els.detail) return;
@@ -721,4 +1027,5 @@ export function render() {
   renderStatus();
   renderLog();
   renderDetail();
+  renderIncidentDetail();
 }

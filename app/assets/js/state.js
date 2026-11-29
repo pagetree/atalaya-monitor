@@ -17,6 +17,8 @@ export var state = {
   monitorsLimit: 50,
   boardReady: false,
   filter: '',
+  incidentStatus: 'all',
+  incidentMonitor: 'all',
   saving: false,
   pendingRemove: null,
   editId: null,

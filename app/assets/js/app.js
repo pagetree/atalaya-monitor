@@ -1,7 +1,7 @@
 import { els, state } from './state.js';
 import { $, cleanInterval, cleanKind, cleanPeriod, cleanPort, findMonitor, hostFrom, parseExclude, parseSuccess, parseUrl, portUrl } from './util.js';
 import { importLocal, loadBoard, loadPrefs, postMonitor, savePrefs, setBanner, setFormError } from './storage.js';
-import { render, renderDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js';
+import { render, renderDetail, renderIncidentDetail, renderRows, renderStatus, syncBulkActions, syncSelectAll } from './render.js';
 
 var INTERVAL_STOPS = [60000, 300000, 900000, 1800000, 3600000];
 var INTERVAL_WORDS = ['60 sec', '5 min', '15 min', '30 min', '60 min'];
@@ -117,6 +117,10 @@ function onClick(event) {
     var card = event.target.closest('.monitor-card');
     if (card && !card.classList.contains('is-editing') && card.getAttribute('data-href') && !event.target.closest('a, button, input, select, label, .monitor-menu')) {
       location.hash = card.getAttribute('data-href');
+    }
+    var incidentRow = event.target.closest('tr.incident-row');
+    if (incidentRow && incidentRow.getAttribute('data-href') && !event.target.closest('a, button, input, select, label')) {
+      location.hash = incidentRow.getAttribute('data-href');
     }
     if (state.moreId && !event.target.closest('.monitor-menu') && !event.target.closest('.monitor-more')) {
       state.moreId = null;
@@ -493,15 +497,19 @@ function syncView() {
   var hash = location.hash.replace(/^#/, '');
   if (hash === 'logs') hash = 'log';
   var onMonitor = hash.indexOf('monitor/') === 0;
-  var known = hash === 'main' || hash === 'monitors' || hash === 'log' || hash === 'settings' || hash === 'alerts' || hash === 'add' || hash === 'status';
-  var page = onMonitor ? 'monitor' : (known ? hash : 'main');
+  var onIncident = hash.indexOf('incident/') === 0;
+  if (hash === 'alerts') hash = 'incidents';
+  var known = hash === 'main' || hash === 'monitors' || hash === 'log' || hash === 'settings' || hash === 'incidents' || hash === 'add' || hash === 'status';
+  var page = onMonitor ? 'monitor' : onIncident ? 'incident' : (known ? hash : 'main');
   $('view-main').hidden = page !== 'main';
   $('view-monitors').hidden = page !== 'monitors';
   $('view-monitor').hidden = page !== 'monitor';
   $('view-add').hidden = page !== 'add';
   $('view-log').hidden = page !== 'log';
   $('view-settings').hidden = page !== 'settings';
-  $('view-alerts').hidden = page !== 'alerts';
+  $('view-alerts').hidden = page !== 'incidents';
+  var incidentView = $('view-incident');
+  if (incidentView) incidentView.hidden = page !== 'incident';
   $('view-status').hidden = page !== 'status';
   if (page === 'add') {
     var limit = Number(state.monitorsLimit);
@@ -516,19 +524,24 @@ function syncView() {
     main: ['Main', 'The state of the services you watch.'],
     monitors: ['Monitors', 'Addresses you are watching.'],
     add: ['Add a monitor', 'Set the address, the type, and how often we look.'],
-    alerts: ['Alerts', 'Notices from your checks.'],
+    incidents: ['Incidents', 'Outages found by your checks.'],
     log: ['Logs', 'Every check on the board.'],
     status: ['Public Status Page', 'What visitors see about these services.'],
     settings: ['Settings', 'Monitors stored on your account.'],
-    monitor: ['Monitor', '']
+    monitor: ['Monitor', ''],
+    incident: ['Incident', '']
   };
   var copy = titles[page] || titles.main;
   var titleEl = $('dash-title');
   var ledeEl = $('dash-title-lede');
-  if (titleEl) titleEl.textContent = copy[0];
-  if (ledeEl) ledeEl.textContent = copy[1];
-  document.title = copy[0] + ' · atalaya';
-  var current = page === 'add' || page === 'monitor' ? 'monitors' : page;
+  if (page !== 'monitor' && page !== 'incident') {
+    if (titleEl) titleEl.textContent = copy[0];
+    if (ledeEl) ledeEl.textContent = copy[1];
+    document.title = copy[0] + ' · atalaya';
+    var pip = $('dash-pip');
+    if (pip) pip.hidden = true;
+  }
+  var current = page === 'add' || page === 'monitor' ? 'monitors' : (page === 'incident' ? 'incidents' : page);
   var links = document.querySelectorAll('.page-nav > a');
   var i;
   for (i = 0; i < links.length; i += 1) {
@@ -543,7 +556,8 @@ export function init() {
   els.rows = $('monitor-rows');
   els.detail = $('monitor-detail');
   els.recent = $('recent');
-  els.alerts = $('alert-list');
+  els.alerts = $('incident-rows');
+  els.incidentDetail = $('incident-detail');
   els.statusBanner = $('status-banner');
   els.statusList = $('status-list');
   els.statusOffer = $('status-offer');
@@ -565,6 +579,16 @@ export function init() {
   document.addEventListener('click', onClick);
   document.addEventListener('change', function (event) {
     var target = event.target;
+    if (target && target.id === 'incident-status') {
+      state.incidentStatus = target.value || 'all';
+      render();
+      return;
+    }
+    if (target && target.id === 'incident-monitor') {
+      state.incidentMonitor = target.value || 'all';
+      render();
+      return;
+    }
     if (!target || !target.classList || !target.classList.contains('monitor-check')) return;
     if (target.id === 'check-all') {
       var rows = els.rows ? els.rows.querySelectorAll('.monitor-check[data-id]') : [];
@@ -591,6 +615,14 @@ export function init() {
     syncSelectAll();
   });
   document.addEventListener('keydown', function (event) {
+    if ((event.key === 'Enter' || event.key === ' ') && event.target && event.target.classList && event.target.classList.contains('incident-row')) {
+      var rowHref = event.target.getAttribute('data-href');
+      if (rowHref) {
+        event.preventDefault();
+        location.hash = rowHref;
+      }
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (!els.clearAsk.hidden) {
       closeClear();
@@ -665,6 +697,7 @@ export function init() {
   window.addEventListener('hashchange', function () {
     syncView();
     renderDetail();
+    renderIncidentDetail();
     if (location.hash === '#add' && els.form && els.form.url) els.form.url.focus();
   });
   syncView();

@@ -94,7 +94,7 @@
             </li>
             <li>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2a3.6 3.6 0 0 1 3.6 3.6v2.2l1.2 2H3.2l1.2-2V5.8A3.6 3.6 0 0 1 8 2.2z"/><path d="M6.6 12.2a1.5 1.5 0 0 0 2.8 0"/></svg>
-              <a href="app/#alerts">Alerts</a>
+              <a href="app/#incidents">Incidents</a>
             </li>
             <li>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h6.2L13 5.3V13.5H4z"/><path d="M10 2.5V5.5h3M6 8h4M6 10.5h4"/></svg>
@@ -160,7 +160,7 @@
       <nav class="floor-nav" aria-label="Footer">
         <a href="app/">The board</a>
         <a href="app/#add">Add Monitor</a>
-        <a href="app/#alerts">Alerts</a>
+        <a href="app/#incidents">Incidents</a>
         <a href="app/#log">Log</a>
         <a href="app/#settings">Settings</a>
       </nav>

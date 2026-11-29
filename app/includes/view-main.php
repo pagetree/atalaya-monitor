@@ -76,7 +76,7 @@
         </li>
         <li>
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2 4l6 5 6-5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-          <a href="#alerts">Configure alerts</a>
+          <a href="#incidents">View incidents</a>
         </li>
         <li>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M2.6 8h10.8M8 2.6c1.6 1.8 2.4 3.6 2.4 5.4S9.6 11.6 8 13.4C6.4 11.6 5.6 9.8 5.6 8S6.4 4.4 8 2.6z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
