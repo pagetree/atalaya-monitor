@@ -21,6 +21,10 @@
   align-items: center;
 }
 
+.monitor-bulk-wrap[hidden] {
+  display: none;
+}
+
 .monitor-bulk-btn {
   height: 30px;
   min-height: 30px;
