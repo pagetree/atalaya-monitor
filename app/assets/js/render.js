@@ -273,6 +273,7 @@ export function syncBulkActions() {
     state.bulkOpen = false;
     state.pendingBulkRemove = false;
     menu.hidden = true;
+    menu.style.display = '';
     menu.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
     return;
@@ -281,15 +282,17 @@ export function syncBulkActions() {
   btn.setAttribute('aria-expanded', state.bulkOpen ? 'true' : 'false');
   if (!state.bulkOpen) {
     menu.hidden = true;
+    menu.style.display = '';
     menu.innerHTML = '';
     return;
   }
   var removeLabel = state.pendingBulkRemove ? 'Confirm remove' : 'Remove';
-  menu.hidden = false;
   menu.innerHTML =
     '<button type="button" class="act" role="menuitem" data-action="bulk-pause">' + ico('pause') + 'Pause</button>' +
     '<button type="button" class="act" role="menuitem" data-action="bulk-resume">' + ico('play') + 'Resume</button>' +
     '<button type="button" class="act" role="menuitem" data-action="bulk-remove" id="bulk-remove">' + ico('trash') + removeLabel + '</button>';
+  menu.hidden = false;
+  menu.style.display = 'flex';
 }
 
 export function renderRecent() {
