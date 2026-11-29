@@ -93,12 +93,41 @@
   white-space: nowrap;
 }
 
-.monitor-fav {
-  display: inline-block;
-  margin-right: 7px;
-  color: #c27a07;
-  font-size: 0.9em;
-  vertical-align: 0.06em;
+.monitor-fav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 8px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  vertical-align: -0.2em;
+  cursor: pointer;
+}
+
+.monitor-fav-btn .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.monitor-fav-btn .ico path {
+  fill: #fff;
+  stroke: #141414;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.monitor-fav-btn:hover,
+.monitor-fav-btn:focus-visible {
+  background: #f5f5f6;
+}
+
+.monitor-fav-btn.is-on .ico path {
+  fill: #d79414;
+  stroke: #b27300;
 }
 
 .monitor-title:hover {

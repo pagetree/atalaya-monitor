@@ -185,7 +185,7 @@ export function renderRows() {
       var open = state.moreId === m.id;
       var custom = m.name && m.name !== hostFrom(m.url);
       var title = custom ? m.name : m.url;
-      var star = m.favorite ? '<span class="monitor-fav" aria-label="Favorite" title="Favorite">★</span>' : '';
+      var star = '<button type="button" class="monitor-fav-btn' + (m.favorite ? ' is-on' : '') + '" data-action="favorite" data-id="' + esc(m.id) + '" aria-label="' + (m.favorite ? 'Remove favorite' : 'Add to favorites') + '" title="' + (m.favorite ? 'Favorite' : 'Not favorite') + '">' + ico('star') + '</button>';
       var uptime = uptimeText(m);
       var cardTone = '';
       if (!m.paused && m.last) {
@@ -218,7 +218,6 @@ export function renderRows() {
           html += '<span class="monitor-menu" role="menu">';
           html += '<a class="act" role="menuitem" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + ico('view') + 'View</a>';
           html += '<button type="button" class="act" role="menuitem" data-action="edit" data-id="' + esc(m.id) + '">' + ico('edit') + 'Edit</button>';
-          html += '<button type="button" class="act" role="menuitem" data-action="favorite" data-id="' + esc(m.id) + '">' + ico('star') + (m.favorite ? 'Remove favorite' : 'Add to favorites') + '</button>';
           html += '<button type="button" class="act" role="menuitem" data-action="pause" data-id="' + esc(m.id) + '" id="pause-' + esc(m.id) + '">' + ico(m.paused ? 'play' : 'pause') + pauseLabel + '</button>';
           html += '<button type="button" class="act" role="menuitem" data-action="remove" data-id="' + esc(m.id) + '" id="remove-' + esc(m.id) + '">' + ico('trash') + removeLabel + '</button>';
           html += '</span>';
