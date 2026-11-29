@@ -160,9 +160,9 @@ export function renderRows() {
       html += '<span class="monitor-pip ' + pipClass(m) + '" aria-hidden="true"></span>';
       html += '<div class="monitor-id">';
       html += '<a class="monitor-title" id="monitor-' + esc(m.id) + '" href="#monitor/' + encodeURIComponent(m.id) + '">' + esc(title) + '</a>';
+      html += '<span class="monitor-type-badge">' + kindLabel(m.kind) + '</span>';
       html += '<p class="monitor-meta">';
       if (custom) html += '<a class="monitor-host" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(m.url) + '</a>';
-      html += '<span class="monitor-kind">' + kindLabel(m.kind) + '</span>';
       html += '<span class="monitor-streak">' + esc(streakText(m)) + '</span>';
       html += '</p></div>';
       html += '<div class="monitor-side">';

@@ -89,6 +89,22 @@
   text-underline-offset: 3px;
 }
 
+.monitor-type-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #7a7a81;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
 .monitor-meta {
   display: flex;
   flex-wrap: wrap;
@@ -96,7 +112,7 @@
   gap: 4px 12px;
   margin: 4px 0 0;
   color: #3d3d3d;
-  font-size: 1.125rem;
+  font-size: 1rem;
 }
 
 .monitor-host,
@@ -133,7 +149,7 @@
   align-items: center;
   gap: 8px;
   color: #3d3d3d;
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -180,7 +196,7 @@
 .monitor-pct {
   min-width: 4rem;
   color: #141414;
-  font-size: 1.25rem;
+  font-size: 1rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -193,9 +209,9 @@
 }
 
 button.monitor-more {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -231,12 +247,14 @@ button.monitor-more[aria-expanded="true"] {
   justify-content: flex-start;
   width: 100%;
   height: auto;
-  min-height: 40px;
-  padding: 0 10px;
+  min-height: 48px;
+  padding: 0 14px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: #141414;
+  font-size: 1.02rem;
+  font-weight: 600;
   text-decoration: none;
 }
 
